@@ -65,6 +65,7 @@ LINUX_SOC_RTL = CPU_RTL + [
     "rtl/periph/plic.v",
     "rtl/periph/uart_16550.v",
     "rtl/periph/spi_master.v",
+    "rtl/periph/gpio_mmio.v",
     "rtl/video/vga_ctrl.v",
     "rtl/camera/ov5640_sccb.v",
     "rtl/camera/ov5640_capture.v",
@@ -74,7 +75,9 @@ LINUX_SOC_RTL = CPU_RTL + [
 STAGE2_PERIPH_RTL = [
     "rtl/common/async_fifo.v",
     "rtl/periph/spi_master.v",
+    "rtl/periph/gpio_mmio.v",
     "rtl/video/vga_ctrl.v",
+    "rtl/video/vga_dma.v",
     "rtl/camera/ov5640_sccb.v",
     "rtl/camera/ov5640_capture.v",
     "rtl/soc/mig_ddr2_bridge.v",

@@ -120,27 +120,30 @@ module tb_periph_stage2;
   wire        vga_hs, vga_vs;
 
   vga_ctrl u_vga (
-    .sys_clk   (sys_clk),
-    .sys_rst   (sys_rst),
-    .req       (vga_req),
-    .we        (vga_we),
-    .addr      (vga_addr),
-    .wdata     (vga_wdata),
-    .wstrb     (4'hF),
-    .ack       (vga_ack),
-    .rdata     (vga_rdata),
-    .irq_o     (vga_irq),
-    .vga_clk   (vga_clk),
-    .vga_rst   (vga_rst),
-    .px_active (vga_px_active),
-    .px_x      (vga_px_x),
-    .px_y      (vga_px_y),
-    .px_rgb565 (vga_px_rgb565),
-    .vga_r     (vga_r),
-    .vga_g     (vga_g),
-    .vga_b     (vga_b),
-    .vga_hs    (vga_hs),
-    .vga_vs    (vga_vs)
+    .sys_clk        (sys_clk),
+    .sys_rst        (sys_rst),
+    .req            (vga_req),
+    .we             (vga_we),
+    .addr           (vga_addr),
+    .wdata          (vga_wdata),
+    .wstrb          (4'hF),
+    .ack            (vga_ack),
+    .rdata          (vga_rdata),
+    .irq_o          (vga_irq),
+    .dma_en_o       (),
+    .fb_base_o      (),
+    .dma_underrun_i (1'b0),
+    .vga_clk        (vga_clk),
+    .vga_rst        (vga_rst),
+    .px_active      (vga_px_active),
+    .px_x           (vga_px_x),
+    .px_y           (vga_px_y),
+    .px_rgb565      (vga_px_rgb565),
+    .vga_r          (vga_r),
+    .vga_g          (vga_g),
+    .vga_b          (vga_b),
+    .vga_hs         (vga_hs),
+    .vga_vs         (vga_vs)
   );
 
   task vga_mmio_wr;
@@ -383,6 +386,12 @@ module tb_periph_stage2;
   reg  [127:0] app_rd_data;
   reg          app_rd_data_valid;
 
+  wire         dma_rd_req;
+  wire [26:0]  dma_rd_addr;
+  wire         dma_rd_gnt;
+  wire         dma_rd_valid;
+  wire [127:0] dma_rd_data;
+
   mig_ddr2_bridge u_mig_br (
     .sys_clk             (mig_sys_clk),
     .sys_rst             (mig_sys_rst),
@@ -396,6 +405,11 @@ module tb_periph_stage2;
     .ram_err             (br_err),
     .mig_clk             (mig_clk),
     .mig_rst             (mig_rst),
+    .dma_rd_req          (dma_rd_req),
+    .dma_rd_addr         (dma_rd_addr),
+    .dma_rd_gnt          (dma_rd_gnt),
+    .dma_rd_valid        (dma_rd_valid),
+    .dma_rd_data         (dma_rd_data),
     .init_calib_complete (mig_calib),
     .app_addr            (app_addr),
     .app_cmd             (app_cmd),
@@ -409,6 +423,118 @@ module tb_periph_stage2;
     .app_rd_data         (app_rd_data),
     .app_rd_data_valid   (app_rd_data_valid)
   );
+
+  // ==========================================================================
+  // 6. Board MMIO GPIO (brcm,bcm6345-gpio 兼容: LED[15:0] + SW[7:0])
+  // ==========================================================================
+  reg         gpio_req, gpio_we;
+  reg  [31:0] gpio_addr, gpio_wdata;
+  reg  [3:0]  gpio_wstrb;
+  wire        gpio_ack;
+  wire [31:0] gpio_rdata;
+  reg  [23:0] gpio_in_tb;
+  wire [23:0] gpio_out_tb, gpio_oe_tb;
+
+  gpio_mmio #(.WIDTH(24)) u_gpio (
+    .clk      (sys_clk),
+    .rst      (sys_rst),
+    .req      (gpio_req),
+    .we       (gpio_we),
+    .addr     (gpio_addr),
+    .wdata    (gpio_wdata),
+    .wstrb    (gpio_wstrb),
+    .ack      (gpio_ack),
+    .rdata    (gpio_rdata),
+    .gpio_in  (gpio_in_tb),
+    .gpio_out (gpio_out_tb),
+    .gpio_oe  (gpio_oe_tb)
+  );
+
+  task gpio_mmio_wr;
+    input [31:0] a;
+    input [31:0] d;
+    input [3:0]  s;
+    begin
+      @(negedge sys_clk);
+      gpio_req = 1'b1; gpio_we = 1'b1; gpio_addr = a; gpio_wdata = d; gpio_wstrb = s;
+      @(posedge sys_clk);
+      while (!gpio_ack) @(posedge sys_clk);
+      @(negedge sys_clk);
+      gpio_req = 1'b0; gpio_we = 1'b0;
+    end
+  endtask
+
+  task gpio_mmio_rd;
+    input  [31:0] a;
+    output [31:0] d;
+    begin
+      @(negedge sys_clk);
+      gpio_req = 1'b1; gpio_we = 1'b0; gpio_addr = a; gpio_wdata = 32'd0; gpio_wstrb = 4'h0;
+      @(posedge sys_clk);
+      while (!gpio_ack) @(posedge sys_clk);
+      d = gpio_rdata;
+      @(negedge sys_clk);
+      gpio_req = 1'b0;
+    end
+  endtask
+
+  // ==========================================================================
+  // 7. VGA Read DMA (75 MHz MIG -> 25 MHz VGA, 16x4 压缩帧三时钟域压测)
+  // ==========================================================================
+  reg         dma_en_tb;
+  reg  [31:0] dma_fb_base_tb;
+  reg         dma_scan_en;
+  reg  [9:0]  dma_x, dma_y;
+  wire        dma_px_active = dma_scan_en && (dma_x < 10'd16) && (dma_y < 10'd4);
+  wire [15:0] dma_px_rgb565;
+  wire        dma_underrun_tgl;
+
+  vga_dma #(
+    .H_ACTIVE    (10'd16),
+    .V_ACTIVE    (10'd4),
+    .H_TOTAL     (10'd40),
+    .V_TOTAL     (10'd12),
+    .FIFO_ADDR_W (4)
+  ) u_vga_dma (
+    .dma_en_sys          (dma_en_tb),
+    .fb_base_sys         (dma_fb_base_tb),
+    .mig_clk             (mig_clk),
+    .mig_rst             (mig_rst),
+    .init_calib_complete (mig_calib),
+    .dma_rd_req          (dma_rd_req),
+    .dma_rd_addr         (dma_rd_addr),
+    .dma_rd_gnt          (dma_rd_gnt),
+    .dma_rd_valid        (dma_rd_valid),
+    .dma_rd_data         (dma_rd_data),
+    .vga_clk             (vga_clk),
+    .vga_rst             (vga_rst),
+    .px_active           (dma_px_active),
+    .px_x                (dma_x),
+    .px_y                (dma_y),
+    .px_rgb565           (dma_px_rgb565),
+    .underrun_tgl        (dma_underrun_tgl)
+  );
+
+  always @(posedge vga_clk or posedge vga_rst) begin
+    if (vga_rst) begin
+      dma_x <= 10'd0;
+      dma_y <= 10'd4;
+    end
+    else if (!dma_scan_en) begin
+      dma_x <= 10'd0;
+      dma_y <= 10'd4;
+    end
+    else begin
+      if (dma_x == 10'd39) begin
+        dma_x <= 10'd0;
+        if (dma_y == 10'd11) dma_y <= 10'd0;
+        else                 dma_y <= dma_y + 10'd1;
+      end
+      else begin
+        dma_x <= dma_x + 10'd1;
+      end
+    end
+  end
 
   // 行为 128-bit DDR2 MIG 存储 (工作在 75 MHz mig_clk 域, 64 个 128-bit 突发块 = 1 KB)
   reg [127:0] ddr_mem [0:63];
@@ -526,13 +652,23 @@ module tb_periph_stage2;
   // 主测试序列
   // ==========================================================================
   reg [31:0] rd_val;
-  integer    k, px_i, hs_low_cnt, vs_low_cnt, rd_cnt_before;
+  integer    k, px_i, hs_low_cnt, vs_low_cnt, rd_cnt_before, dma_px_seen;
   reg [15:0] exp_px;
+  reg        ur_before;
 
   initial begin
     fail_cnt      = 0;
     sys_rst       = 1'b1;
     vga_rst       = 1'b1;
+    gpio_req      = 1'b0;
+    gpio_we       = 1'b0;
+    gpio_addr     = 32'd0;
+    gpio_wdata    = 32'd0;
+    gpio_wstrb    = 4'h0;
+    gpio_in_tb    = 24'hA5_1234;
+    dma_en_tb     = 1'b0;
+    dma_fb_base_tb = 32'h8000_0100;
+    dma_scan_en   = 1'b0;
     mig_sys_rst   = 1'b1;
     mig_rst       = 1'b1;
     spi_req       = 1'b0; spi_we = 1'b0; spi_addr = 32'd0; spi_wdata = 32'd0;
@@ -841,9 +977,93 @@ module tb_periph_stage2;
       check_eq(rd_val, 32'hFACE_0000 + k, "mig_cdc_wr_rd_toggle");
     end
 
+    // ------------------------------------------------------------------------
+    // Test 6: Board MMIO GPIO (brcm,bcm6345-gpio: DIROUT/DAT/INPUT_RAW + 字节掩码)
+    // ------------------------------------------------------------------------
+    $display("[stage2] 6/7 Testing gpio_mmio (brcm,bcm6345-gpio LED/SW)...");
+    repeat (4) @(posedge sys_clk);
+    gpio_mmio_rd(32'h00, rd_val); check_eq(rd_val, 32'h0000_0000, "gpio_dirout_rst0");
+    gpio_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h00A5_1234, "gpio_dat_input_sync");
+    gpio_mmio_rd(32'h08, rd_val); check_eq(rd_val, 32'h00A5_1234, "gpio_raw_input_sync");
+    // 接管低 8 路 LED 输出 (DIROUT=0x00FF)，驱动 0x005A，高 8 路 LED 与 8 路 SW 仍反映物理输入
+    gpio_mmio_wr(32'h00, 32'h0000_00FF, 4'b0001);
+    gpio_mmio_wr(32'h04, 32'h0000_005A, 4'b0001);
+    check_eq({8'd0, gpio_oe_tb},  32'h0000_00FF, "gpio_oe_low8");
+    check_eq({8'd0, gpio_out_tb}, 32'h0000_005A, "gpio_out_5A");
+    gpio_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h00A5_125A, "gpio_dat_mixed_io");
+    // 更新物理开关输入 SW=0x3C，验证 2-FF 同步更新
+    gpio_in_tb = 24'h3C_5678;
+    repeat (4) @(posedge sys_clk);
+    gpio_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h003C_565A, "gpio_dat_sw_updated");
+    gpio_mmio_rd(32'h08, rd_val); check_eq(rd_val, 32'h003C_5678, "gpio_raw_sw_updated");
+
+    // ------------------------------------------------------------------------
+    // Test 7: 3-Clock-Domain VGA Read DMA (100MHz CPU -> 75MHz MIG -> 25MHz VGA + 翻页)
+    // ------------------------------------------------------------------------
+    $display("[stage2] 7/7 Testing vga_dma + mig_ddr2_bridge (100MHz/75MHz/25MHz streaming + page flip)...");
+    // 写入双缓冲两帧 (Buffer A @ 0x8000_0100, Buffer B @ 0x8000_0180, 每帧 16x4=64 RGB565 = 32 字)
+    for (k = 0; k < 32; k = k + 1) begin : init_fb
+      reg [15:0] p0, p1, q0, q1;
+      p0 = 16'h1000 + (k * 2);
+      p1 = 16'h1000 + (k * 2) + 16'd1;
+      q0 = 16'hA000 + (k * 2);
+      q1 = 16'hA000 + (k * 2) + 16'd1;
+      mig_wr(32'h8000_0100 + (k * 4), {p1, p0}, 4'b1111);
+      mig_wr(32'h8000_0180 + (k * 4), {q1, q0}, 4'b1111);
+    end
+    // 读回尾字确保全部 Posted Write 均已落盘至 75 MHz ddr_mem
+    mig_rd(32'h8000_01FC, rd_val);
+    check_eq(rd_val, {16'hA03F, 16'hA03E}, "vga_dma_fb_drain_sync");
+
+    ur_before      = dma_underrun_tgl;
+    dma_fb_base_tb = 32'h8000_0100;
+    dma_en_tb      = 1'b1;
+    repeat (6) @(posedge vga_clk);
+    dma_scan_en    = 1'b1;
+
+    // 扫描第 1 帧 (Buffer A @ 0x8000_0100): 同时并发执行 CPU 读写压测 75 MHz 轮询仲裁
+    dma_px_seen = 0;
+    fork
+      begin : frame1_check
+        while (dma_px_seen < 64) begin
+          @(posedge vga_clk);
+          if (dma_px_active) begin
+            exp_px = 16'h1000 + dma_px_seen[15:0];
+            check_eq({16'd0, dma_px_rgb565}, {16'd0, exp_px}, "vga_dma_f1_px");
+            dma_px_seen = dma_px_seen + 1;
+          end
+        end
+      end
+      begin : cpu_concurrent_load
+        integer cj;
+        reg [31:0] crd;
+        for (cj = 0; cj < 16; cj = cj + 1) begin
+          mig_wr(32'h8000_0200 + (cj * 4), 32'h55AA_0000 + cj, 4'b1111);
+          mig_rd(32'h8000_0200 + (cj * 4), crd);
+          check_eq(crd, 32'h55AA_0000 + cj, "vga_dma_conc_cpu");
+        end
+      end
+    join
+    check_eq({31'd0, dma_underrun_tgl}, {31'd0, ur_before}, "vga_dma_f1_no_underrun");
+
+    // 立即切换帧缓冲基址至 Buffer B (0x8000_0180)，验证 VBLANK 无撕裂自动翻页!
+    dma_fb_base_tb = 32'h8000_0180;
+    dma_px_seen    = 0;
+    while (dma_px_seen < 64) begin
+      @(posedge vga_clk);
+      if (dma_px_active) begin
+        exp_px = 16'hA000 + dma_px_seen[15:0];
+        check_eq({16'd0, dma_px_rgb565}, {16'd0, exp_px}, "vga_dma_f2_flip_px");
+        dma_px_seen = dma_px_seen + 1;
+      end
+    end
+    check_eq({31'd0, dma_underrun_tgl}, {31'd0, ur_before}, "vga_dma_f2_no_underrun");
+    dma_scan_en = 1'b0;
+    dma_en_tb   = 1'b0;
+
     if (fail_cnt == 0) begin
       $display("=================================================");
-      $display("  Stage 2 Peripherals (SPI/VGA/OV5640/MIG) PASS");
+      $display("  Stage 2 Peripherals (SPI/VGA/DMA/GPIO/OV5640/MIG) PASS");
       $display("  RESULT : PASS");
     end
     else begin

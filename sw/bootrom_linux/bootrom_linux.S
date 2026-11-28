@@ -276,6 +276,12 @@ direct_jump:
 # 3) 标准 RISC-V OpenSBI / Linux 跳转 ABI (fence.i, a0=hartid=0, a1=dtb)
 # ======================================================================
 do_boot_jump:
+  # 切换 VGA 控制器至 DDR2 Read DMA 帧缓冲模式 (0x87F0_0000, 供 Linux simple-framebuffer /dev/fb0)
+  li   t0, 0x10002000
+  li   t1, 0x87F00000
+  sw   t1, 8(t0)           # VGA FB_BASE = 0x87F0_0000
+  li   t1, 3
+  sw   t1, 0(t0)           # VGA CTRL = EN(1) | MODE_DMA(1)
   li   a0, str_boot
   jal  ra, uart_puts
   mv   a0, s8
@@ -484,13 +490,12 @@ str_banner:
   .word 0x2058554e
   .word 0x544f4f42
   .word 0x204d4f52
-  .word 0x312e3276
-  .word 0x69732820
-  .word 0x65766966
-  .word 0x6970732c
-  .word 0x3d202930
-  .word 0x0a0d3d3d
-  .word 0x00000000
+  .word 0x322e3276
+  .word 0x70732820
+  .word 0x662b3069
+  .word 0x20293062
+  .word 0x0d3d3d3d
+  .word 0x0000000a
 str_sd_init:
   .word 0x5d44535b
   .word 0x696e4920

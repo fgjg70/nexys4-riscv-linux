@@ -42,4 +42,5 @@ make -C sim/verilator run SD=/path/to/sd_linux.img
 | `--baud <hz>` | 主机输入串口波特率（匹配 Linux 115200） | `115200` |
 | `--max-cycles <N>` | 最大仿真周期（0 为不限） | `0` |
 | `--tohost <hex>` | 裸机测试 `tohost` 退出监听地址 | 关闭 |
+| `--fb-dump <ppm>` | 退出时导出 640×480 RGB565 VGA 显存 (`vga_fb_base`) 为 PPM 截图 | 关闭 |
 | `--no-tty` | 关闭原始终端模式（用于 CI 自动化） | 关闭 |

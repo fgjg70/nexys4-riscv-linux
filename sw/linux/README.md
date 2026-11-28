@@ -12,7 +12,9 @@
 | UART0 | `0x1000_0000` | 256 B | `ns16550a`, `reg-shift=2`, `reg-io-width=4`, 100 MHz, 115200 8N1, PLIC IRQ 1 |
 | SPI microSD (Legacy) | `0x1000_1000` | 16 B | 板级 `SD_CD_N`/`SD_RESET` 与 `soc_test.hex`/`board_bist.hex` 兼容视图 |
 | SPI microSD (Linux) | `0x1000_1100` | 256 B | 标准 **`sifive,spi0`** (8B TX/RX FIFO, Mode 0..3, PLIC IRQ 2) -> 主线 `spi-sifive` + `mmc_spi` -> **`/dev/mmcblk0`** |
-| DDR2 主存 | `0x8000_0000` | 128 MB | `0x8000_0000` OpenSBI, `0x8040_0000` Linux `Image` + initramfs |
+| VGA 640×480 控制器 | `0x1000_2000` | 16 B | 75 MHz MIG Read DMA + 128×128-bit 行异步 FIFO，PLIC IRQ 3；BootROM 自动置 `FB_BASE=0x87F0_0000` -> Linux **`/dev/fb0`** (`simple-framebuffer` `r5g6b5` + `fbcon`) |
+| Board GPIO | `0x1000_4000` | 12 B | 标准 **`brcm,bcm6345-gpio`** (`native-endian`, 24-bit：`0..15`=板载 `LED[15:0]`，`16..23`=拨码开关 `SW[7:0]`) -> **`/dev/gpiochip0`** |
+| DDR2 主存 | `0x8000_0000` | 128 MB | `0x8000_0000` OpenSBI, `0x8040_0000` Linux `Image`, 顶端 `0x87E0_0000..0x87FF_FFFF`（2 MiB）为硬件非缓存 DMA/VGA 帧缓冲 |
 
 ## 2. 32 GB microSD 卡标准 MBR 分区布局
 
@@ -73,7 +75,16 @@ df -h /mnt/sd
 mkswap /dev/mmcblk0p3 && swapon /dev/mmcblk0p3
 free -m
 
-# 3) 如需将 32 GB 卡剩余空间全部扩容给 ext4 分区 (在主机 Linux 执行):
+# 3) 测试 VGA 帧缓冲 (/dev/fb0) 与板载 GPIO (LED[0..15] / SW[0..7])
+cat /sys/class/graphics/fb0/virtual_size        # 640,480
+dd if=/dev/urandom of=/dev/fb0 bs=1280 count=480 # 满屏像素写测试
+# 通过 sysfs 控制板载 LED0 (gpio0 基准号见 /sys/class/gpio/gpiochip*/base)
+BASE=$(cat /sys/class/gpio/gpiochip*/base | head -n1)
+echo $((BASE+0)) > /sys/class/gpio/export
+echo out > /sys/class/gpio/gpio$((BASE+0))/direction
+echo 1   > /sys/class/gpio/gpio$((BASE+0))/value
+
+# 4) 如需将 32 GB 卡剩余空间全部扩容给 ext4 分区 (在主机 Linux 执行):
 # sudo growpart /dev/sdX 2 && sudo e2fsck -f /dev/sdX2 && sudo resize2fs /dev/sdX2
 ```
 若希望 Linux 直接以 `/dev/mmcblk0p2` 作为持久化根目录（不走 ram0 initramfs），只需将 `sw/linux/nexys4_rv32_sv32.dts` 中 `chosen.bootargs` 改为：

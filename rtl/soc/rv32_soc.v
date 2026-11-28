@@ -51,9 +51,12 @@ module rv32_soc #(
   output wire        sd_reset,
   input  wire        sd_cd_n,
 
-  // 12-bit RGB444 VGA 物理引脚与像素时钟域 (PLIC Source 3)
+  // 12-bit RGB444 VGA 物理引脚、像素时钟域与 DDR2 Read DMA 边带 (PLIC Source 3)
   input  wire        vga_clk,
   input  wire        vga_rst,
+  output wire        vga_dma_en,
+  output wire [31:0] vga_fb_base,
+  input  wire        vga_dma_underrun,
   output wire        vga_px_active,
   output wire [9:0]  vga_px_x,
   output wire [9:0]  vga_px_y,
@@ -77,6 +80,11 @@ module rv32_soc #(
   input  wire        cam_stream_rd_en,
   output wire [15:0] cam_stream_rgb565,
   output wire        cam_stream_empty,
+
+  // 板载 MMIO GPIO (0x1000_4000: LED[15:0] + SW[7:0], 兼容 brcm,bcm6345-gpio)
+  input  wire [23:0] gpio_in,
+  output wire [23:0] gpio_out,
+  output wire [23:0] gpio_oe,
 
   // 预留外部中断输入 (PLIC Source 5..7)
   input  wire [2:0]  ext_irq_in,
@@ -163,6 +171,10 @@ module rv32_soc #(
   wire        cam_req, cam_we, cam_ack;
   wire [31:0] cam_addr, cam_wdata, cam_rdata;
   wire [3:0]  cam_wstrb;
+
+  wire        gpio_req, gpio_we, gpio_ack;
+  wire [31:0] gpio_addr, gpio_wdata, gpio_rdata;
+  wire [3:0]  gpio_wstrb;
 
   // 中断与实时时间
   wire [63:0] mtime_val;
@@ -438,6 +450,13 @@ module rv32_soc #(
     .cam_wstrb   (cam_wstrb),
     .cam_ack     (cam_ack),
     .cam_rdata   (cam_rdata),
+    .gpio_req    (gpio_req),
+    .gpio_we     (gpio_we),
+    .gpio_addr   (gpio_addr),
+    .gpio_wdata  (gpio_wdata),
+    .gpio_wstrb  (gpio_wstrb),
+    .gpio_ack    (gpio_ack),
+    .gpio_rdata  (gpio_rdata),
     .ram_req     (ram_req),
     .ram_we      (ram_we),
     .ram_addr    (ram_addr),
@@ -524,27 +543,45 @@ module rv32_soc #(
   );
 
   vga_ctrl u_vga (
-    .sys_clk   (clk),
-    .sys_rst   (rst),
-    .req       (vga_req),
-    .we        (vga_we),
-    .addr      (vga_addr),
-    .wdata     (vga_wdata),
-    .wstrb     (vga_wstrb),
-    .ack       (vga_ack),
-    .rdata     (vga_rdata),
-    .irq_o     (vga_irq),
-    .vga_clk   (vga_clk),
-    .vga_rst   (vga_rst),
-    .px_active (vga_px_active),
-    .px_x      (vga_px_x),
-    .px_y      (vga_px_y),
-    .px_rgb565 (vga_px_rgb565),
-    .vga_r     (vga_r),
-    .vga_g     (vga_g),
-    .vga_b     (vga_b),
-    .vga_hs    (vga_hs),
-    .vga_vs    (vga_vs)
+    .sys_clk        (clk),
+    .sys_rst        (rst),
+    .req            (vga_req),
+    .we             (vga_we),
+    .addr           (vga_addr),
+    .wdata          (vga_wdata),
+    .wstrb          (vga_wstrb),
+    .ack            (vga_ack),
+    .rdata          (vga_rdata),
+    .irq_o          (vga_irq),
+    .dma_en_o       (vga_dma_en),
+    .fb_base_o      (vga_fb_base),
+    .dma_underrun_i (vga_dma_underrun),
+    .vga_clk        (vga_clk),
+    .vga_rst        (vga_rst),
+    .px_active      (vga_px_active),
+    .px_x           (vga_px_x),
+    .px_y           (vga_px_y),
+    .px_rgb565      (vga_px_rgb565),
+    .vga_r          (vga_r),
+    .vga_g          (vga_g),
+    .vga_b          (vga_b),
+    .vga_hs         (vga_hs),
+    .vga_vs         (vga_vs)
+  );
+
+  gpio_mmio #(.WIDTH(24)) u_gpio (
+    .clk      (clk),
+    .rst      (rst),
+    .req      (gpio_req),
+    .we       (gpio_we),
+    .addr     (gpio_addr),
+    .wdata    (gpio_wdata),
+    .wstrb    (gpio_wstrb),
+    .ack      (gpio_ack),
+    .rdata    (gpio_rdata),
+    .gpio_in  (gpio_in),
+    .gpio_out (gpio_out),
+    .gpio_oe  (gpio_oe)
   );
 
   ov5640_capture #(

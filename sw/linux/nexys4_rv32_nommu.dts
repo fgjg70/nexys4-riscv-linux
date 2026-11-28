@@ -18,8 +18,32 @@
 	};
 
 	chosen {
-		bootargs = "earlycon=uart8250,mmio32,0x10000000,115200n8 console=ttyS0,115200n8 rdinit=/init";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+		bootargs = "earlycon=uart8250,mmio32,0x10000000,115200n8 console=tty0 console=ttyS0,115200n8 rdinit=/init";
 		stdout-path = "serial0:115200n8";
+
+		framebuffer0: framebuffer@87f00000 {
+			compatible = "simple-framebuffer";
+			memory-region = <&framebuffer_reserved>;
+			width = <640>;
+			height = <480>;
+			stride = <1280>;
+			format = "r5g6b5";
+			status = "okay";
+		};
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		framebuffer_reserved: framebuffer@87f00000 {
+			reg = <0x87f00000 0x00100000>;
+			no-map;
+		};
 	};
 
 	sysclk: clock-100m {
@@ -106,6 +130,17 @@
 				voltage-ranges = <3300 3300>;
 				disable-wp;
 			};
+		};
+
+		gpio0: gpio@10004000 {
+			compatible = "brcm,bcm6345-gpio";
+			reg = <0x10004000 0x4>, <0x10004004 0x4>;
+			reg-names = "dirout", "dat";
+			native-endian;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <24>;
+			status = "okay";
 		};
 	};
 };

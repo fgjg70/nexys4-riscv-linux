@@ -41,6 +41,7 @@ set rtl_files [list \
   "$root_dir/rtl/periph/plic.v" \
   "$root_dir/rtl/periph/uart_16550.v" \
   "$root_dir/rtl/periph/spi_master.v" \
+  "$root_dir/rtl/periph/gpio_mmio.v" \
   "$root_dir/rtl/video/vga_ctrl.v" \
   "$root_dir/rtl/camera/ov5640_sccb.v" \
   "$root_dir/rtl/camera/ov5640_capture.v" \

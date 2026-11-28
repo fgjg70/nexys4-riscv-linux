@@ -8,6 +8,8 @@
 //   - PLIC      : 0x0C00_0000, 7 sources, Context 0 (M-mode) + Context 1 (S-mode)
 //   - NS16550A  : 0x1000_0000, reg-shift=2, reg-io-width=4, 100 MHz, IRQ 1
 //   - SiFive SPI: 0x1000_1100, sifive,spi0 (8B FIFO), 100 MHz, IRQ 2 -> mmc_spi (/dev/mmcblk0)
+//   - VGA FB0   : 0x87F0_0000 (640x480 r5g6b5, simple-framebuffer -> /dev/fb0 + fbcon)
+//   - Board GPIO: 0x1000_4000 (24-bit LED[15:0]+SW[7:0], brcm,bcm6345-gpio -> /dev/gpiochip0)
 // 编译命令:
 //   dtc -I dts -O dtb -o nexys4_rv32_sv32.dtb sw/linux/nexys4_rv32_sv32.dts
 // ============================================================================
@@ -26,12 +28,43 @@
 	};
 
 	chosen {
-		/* 默认先由内嵌 initramfs 启动 (可在 Shell 中 mount /dev/mmcblk0p2 /mnt)；
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* 同时输出至 VGA 图形控制台 (tty0) 与 USB 串口 (ttyS0，主交互终端)；
 		 * 如需直接将 32 GB microSD 第二分区作为持久化根文件系统，可改为:
-		 * bootargs = "console=ttyS0,115200n8 earlycon=sbi root=/dev/mmcblk0p2 rw rootwait";
+		 * bootargs = "console=tty0 console=ttyS0,115200n8 earlycon=sbi root=/dev/mmcblk0p2 rw rootwait";
 		 */
-		bootargs = "console=ttyS0,115200n8 earlycon=sbi keep_bootcon root=/dev/ram0 rdinit=/init";
+		bootargs = "console=tty0 console=ttyS0,115200n8 earlycon=sbi keep_bootcon root=/dev/ram0 rdinit=/init";
 		stdout-path = "serial0:115200n8";
+
+		framebuffer0: framebuffer@87f00000 {
+			compatible = "simple-framebuffer";
+			memory-region = <&framebuffer_reserved>;
+			width = <640>;
+			height = <480>;
+			stride = <1280>;
+			format = "r5g6b5";
+			status = "okay";
+		};
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* 保留 DDR2 顶端 2 MiB 非缓存 DMA/显存窗口 (0x87E0_0000 预留双缓冲/摄像头, 0x87F0_0000 VGA 主显存) */
+		dma_aux_reserved: dma-buffer@87e00000 {
+			reg = <0x87e00000 0x00100000>;
+			no-map;
+		};
+
+		framebuffer_reserved: framebuffer@87f00000 {
+			reg = <0x87f00000 0x00100000>;
+			no-map;
+		};
 	};
 
 	sysclk: clock-100m {
@@ -121,6 +154,17 @@
 				voltage-ranges = <3300 3300>;
 				disable-wp;
 			};
+		};
+
+		gpio0: gpio@10004000 {
+			compatible = "brcm,bcm6345-gpio";
+			reg = <0x10004000 0x4>, <0x10004004 0x4>;
+			reg-names = "dirout", "dat";
+			native-endian;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <24>;
+			status = "okay";
 		};
 	};
 };

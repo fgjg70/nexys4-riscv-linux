@@ -5,9 +5,10 @@
 // vga_ctrl.v — Nexys 4 DDR 640×480@60Hz 12-bit RGB444 VGA 控制器 (纯 Verilog-2001)
 // ----------------------------------------------------------------------------
 // 基址 0x1000_2000 (PLIC Source 3 = VSYNC 中断):
-//   +0x00 CTRL    : [0]=输出使能(默认1), [1]=模式(0=8色彩条自检, 1=外部RGB565像素流), [2]=VSYNC中断使能
-//   +0x04 STAT    : [0]=VSYNC_IRQ(W1C), [31:16]=帧计数
-//   +0x08 FB_BASE : 预留 DDR2 帧缓冲基址寄存器 (供 Stage 2 Linux fbdev / DMA 使用)
+//   +0x00 CTRL    : [0]=输出使能(默认1), [1]=模式(0=8色彩条自检, 1=DDR2 DMA RGB565 帧缓冲), [2]=VSYNC中断使能
+//   +0x04 STAT    : [0]=VSYNC_IRQ(W1C), [1]=DMA_UNDERRUN(W1C), [31:16]=帧计数
+//   +0x08 FB_BASE : DDR2 帧缓冲物理基址 (默认 0x87F0_0000，16 字节对齐，供 Linux simple-framebuffer)
+//   +0x0C RES_ID  : 只读分辨率标识 {16'd640, 16'd480}
 // 时序标准: VESA 640×480@60Hz (像素时钟 25 MHz, H=800, V=525, 负极性 HS/VS)。
 // ============================================================================
 
@@ -23,6 +24,11 @@ module vga_ctrl (
   output reg         ack,
   output reg  [31:0] rdata,
   output wire        irq_o,
+
+  // 帧缓冲 DMA 边带控制 (sys_clk 域输出 + 欠载翻转指示输入)
+  output wire        dma_en_o,
+  output wire [31:0] fb_base_o,
+  input  wire        dma_underrun_i,
 
   // VGA 像素时钟域 (25.0 MHz)
   input  wire        vga_clk,
@@ -55,18 +61,27 @@ module vga_ctrl (
 
   // ---- sys_clk 寄存器区 ----
   reg        reg_en;
-  reg        reg_mode;     // 0 = 硬件彩条, 1 = 外部像素流
+  reg        reg_mode;     // 0 = 硬件彩条, 1 = DDR2 DMA 外部像素流
   reg        reg_irq_en;
   reg        vsync_irq;
+  reg        dma_underrun;
   reg [15:0] frame_cnt;
   reg [31:0] fb_base;
 
-  // VSYNC 跨时钟域同步 (vga_clk -> sys_clk, 显式 ASYNC_REG 防亚稳态)
+  assign dma_en_o  = reg_en && reg_mode;
+  assign fb_base_o = fb_base;
+
+  // VSYNC 与 DMA 欠载跨时钟域同步 (vga_clk -> sys_clk, 显式 ASYNC_REG 防亚稳态)
   reg                          vs_tgl_vga;
   (* ASYNC_REG = "TRUE" *) reg vs_s1;
   (* ASYNC_REG = "TRUE" *) reg vs_s2;
   reg                          vs_s3;
   wire       vs_pulse_sys = vs_s2 ^ vs_s3;
+
+  (* ASYNC_REG = "TRUE" *) reg ur_s1;
+  (* ASYNC_REG = "TRUE" *) reg ur_s2;
+  reg                          ur_s3;
+  wire       ur_pulse_sys = ur_s2 ^ ur_s3;
 
   wire [3:0] off    = addr[3:0];
   wire       do_req = req && !ack;
@@ -75,27 +90,37 @@ module vga_ctrl (
 
   always @(posedge sys_clk or posedge sys_rst) begin
     if (sys_rst) begin
-      ack        <= 1'b0;
-      rdata      <= 32'd0;
-      reg_en     <= 1'b1;      // 上电默认输出彩条便于实板即刻验屏
-      reg_mode   <= 1'b0;
-      reg_irq_en <= 1'b0;
-      vsync_irq  <= 1'b0;
-      frame_cnt  <= 16'd0;
-      fb_base    <= 32'h8100_0000;
-      vs_s1      <= 1'b0;
-      vs_s2      <= 1'b0;
-      vs_s3      <= 1'b0;
+      ack          <= 1'b0;
+      rdata        <= 32'd0;
+      reg_en       <= 1'b1;      // 上电默认输出彩条便于实板即刻验屏
+      reg_mode     <= 1'b0;
+      reg_irq_en   <= 1'b0;
+      vsync_irq    <= 1'b0;
+      dma_underrun <= 1'b0;
+      frame_cnt    <= 16'd0;
+      fb_base      <= 32'h87F0_0000;
+      vs_s1        <= 1'b0;
+      vs_s2        <= 1'b0;
+      vs_s3        <= 1'b0;
+      ur_s1        <= 1'b0;
+      ur_s2        <= 1'b0;
+      ur_s3        <= 1'b0;
     end
     else begin
       ack   <= do_req;
       vs_s1 <= vs_tgl_vga;
       vs_s2 <= vs_s1;
       vs_s3 <= vs_s2;
+      ur_s1 <= dma_underrun_i;
+      ur_s2 <= ur_s1;
+      ur_s3 <= ur_s2;
 
       if (vs_pulse_sys) begin
         vsync_irq <= 1'b1;
         frame_cnt <= frame_cnt + 16'd1;
+      end
+      if (ur_pulse_sys) begin
+        dma_underrun <= 1'b1;
       end
 
       if (do_req) begin
@@ -107,7 +132,10 @@ module vga_ctrl (
               reg_mode   <= wdata[1];
               reg_irq_en <= wdata[2];
             end
-            4'h4: if (wdata[0]) vsync_irq <= 1'b0;
+            4'h4: begin
+              if (wdata[0]) vsync_irq    <= 1'b0;
+              if (wdata[1]) dma_underrun <= 1'b0;
+            end
             4'h8: fb_base <= wdata;
             default: ;
           endcase
@@ -115,7 +143,7 @@ module vga_ctrl (
         else begin
           case (off)
             4'h0:    rdata <= {29'd0, reg_irq_en, reg_mode, reg_en};
-            4'h4:    rdata <= {frame_cnt, 15'd0, vsync_irq};
+            4'h4:    rdata <= {frame_cnt, 14'd0, dma_underrun, vsync_irq};
             4'h8:    rdata <= fb_base;
             4'hC:    rdata <= {16'd640, 16'd480}; // 只读分辨率标识 (驱动自探测)
             default: rdata <= 32'd0;

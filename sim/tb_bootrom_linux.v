@@ -47,6 +47,8 @@ module tb_bootrom_linux;
   wire        uart_txd;
   wire        spi_sck, spi_mosi, spi_cs_n, sd_reset;
   reg         spi_miso;
+  wire        vga_dma_en;
+  wire [31:0] vga_fb_base;
   wire [31:0] dbg_pc, dbg_id_pc, dbg_instr;
   wire        dbg_illegal;
   wire        uart_tx_pulse;
@@ -80,6 +82,9 @@ module tb_bootrom_linux;
     .sd_cd_n           (1'b0),        // SD 卡已插入
     .vga_clk           (1'b0),
     .vga_rst           (rst),
+    .vga_dma_en        (vga_dma_en),
+    .vga_fb_base       (vga_fb_base),
+    .vga_dma_underrun  (1'b0),
     .vga_px_active     (),
     .vga_px_x          (),
     .vga_px_y          (),
@@ -101,6 +106,9 @@ module tb_bootrom_linux;
     .cam_stream_rd_en  (1'b0),
     .cam_stream_rgb565 (),
     .cam_stream_empty  (),
+    .gpio_in           (24'd0),
+    .gpio_out          (),
+    .gpio_oe           (),
     .ext_irq_in        (3'd0),
     .dbg_pc            (dbg_pc),
     .dbg_id_pc         (dbg_id_pc),
@@ -379,8 +387,14 @@ module tb_bootrom_linux;
         $finish;
       end
       if (tohost_word == 32'd1) begin
+        if (!vga_dma_en || (vga_fb_base !== 32'h87F0_0000)) begin
+          $display("\n[tb_bootrom_linux] FAIL: BootROM did not arm VGA simple-framebuffer (en=%b base=0x%08x)",
+                   vga_dma_en, vga_fb_base);
+          $display("  RESULT : FAIL");
+          $finish;
+        end
         $display("\n=================================================");
-        $display("  Linux BootROM SPI SDHC -> DDR2 -> Kernel ABI PASS");
+        $display("  Linux BootROM SPI SDHC -> DDR2 -> VGA FB -> Kernel ABI PASS");
         $display("  cycles = %0d", cycles);
         $display("  RESULT : PASS");
         $finish;

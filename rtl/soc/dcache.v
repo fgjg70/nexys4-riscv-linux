@@ -240,7 +240,9 @@ module dcache #(
   wire [9:0]  lk_word      = lk_pa[11:2];
   wire [19:0] lk_tag       = lk_pa[31:12];
   wire        lk_tlb_ok    = is_replay || is_ptw_lk || d_tlb_ok;
-  wire        lk_cacheable = ((lk_pa & RAM_MASK) == RAM_BASE);
+  // 顶端 2 MiB (0x87E0_0000 .. 0x87FF_FFFF) 划作 VGA/DMA 非缓存帧缓冲窗口，确保 Linux /dev/fb0 零脏行一致性
+  wire        lk_is_dma_fb = (lk_pa[26:21] == 6'b111111);
+  wire        lk_cacheable = ((lk_pa & RAM_MASK) == RAM_BASE) && !lk_is_dma_fb;
   wire        lk_hit0      = lk_tlb_ok && lk_cacheable && valid0[lk_idx] && (tag_ram0[lk_idx] == lk_tag);
   wire        lk_hit1      = lk_tlb_ok && lk_cacheable && valid1[lk_idx] && (tag_ram1[lk_idx] == lk_tag);
   wire        same_word_fwd = store_hit && cpu_accept && lk_tlb_ok &&

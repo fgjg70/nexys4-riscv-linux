@@ -476,8 +476,35 @@ static void print_usage(const char *prog) {
                "  --baud <hz>         Host->SoC UART RX baud rate @ 100MHz (default: 115200)\n"
                "  --max-cycles <N>    Stop after N cycles (0 = unlimited)\n"
                "  --tohost <hex>      Optional bare-metal tohost exit address (e.g. 0x8003f000)\n"
+               "  --fb-dump <ppm>     Dump 640x480 RGB565 VGA framebuffer (vga_fb_base) to PPM on exit\n"
                "  --no-tty            Disable interactive raw stdin\n",
                prog);
+}
+
+static bool dump_fb_ppm(const std::string &path, const std::vector<uint32_t> &ram, uint32_t fb_base) {
+  if (fb_base < SOC_RAM_BASE) return false;
+  uint64_t off = fb_base - SOC_RAM_BASE;
+  constexpr uint32_t W = 640, H = 480;
+  if (off + static_cast<uint64_t>(W) * H * 2ull > ram.size() * 4ull) return false;
+  std::ofstream f(path, std::ios::binary);
+  if (!f.is_open()) return false;
+  f << "P6\n" << W << " " << H << "\n255\n";
+  const auto *bytes = reinterpret_cast<const uint8_t *>(ram.data()) + off;
+  std::vector<uint8_t> row(W * 3);
+  for (uint32_t y = 0; y < H; ++y) {
+    for (uint32_t x = 0; x < W; ++x) {
+      size_t p = (static_cast<size_t>(y) * W + x) * 2;
+      uint16_t rgb565 = static_cast<uint16_t>(bytes[p]) | (static_cast<uint16_t>(bytes[p + 1]) << 8);
+      uint8_t r = static_cast<uint8_t>(((rgb565 >> 11) & 0x1Fu) * 255u / 31u);
+      uint8_t g = static_cast<uint8_t>(((rgb565 >> 5)  & 0x3Fu) * 255u / 63u);
+      uint8_t b = static_cast<uint8_t>(( rgb565        & 0x1Fu) * 255u / 31u);
+      row[x * 3 + 0] = r;
+      row[x * 3 + 1] = g;
+      row[x * 3 + 2] = b;
+    }
+    f.write(reinterpret_cast<const char *>(row.data()), static_cast<std::streamsize>(row.size()));
+  }
+  return true;
 }
 
 int main(int argc, char **argv) {
@@ -493,6 +520,7 @@ int main(int argc, char **argv) {
   uint32_t uart_baud = 115200;
   uint64_t max_cycles = 0;
   uint32_t tohost_addr = 0;
+  std::string fb_dump_path;
   bool use_tty = true;
 
   std::vector<std::string> verilator_args;
@@ -535,6 +563,8 @@ int main(int argc, char **argv) {
       max_cycles = std::stoull(need("--max-cycles"), nullptr, 0);
     } else if (a == "--tohost") {
       tohost_addr = static_cast<uint32_t>(std::stoul(need("--tohost"), nullptr, 0));
+    } else if (a == "--fb-dump") {
+      fb_dump_path = need("--fb-dump");
     } else if (a == "--no-tty") {
       use_tty = false;
     } else if (a.rfind("+rom=", 0) == 0) {
@@ -609,6 +639,7 @@ int main(int argc, char **argv) {
   top->sd_cd_n = sd_card.attached() ? 0 : 1;
   top->vga_clk = 0;
   top->vga_rst = 1;
+  top->vga_dma_underrun = 0;
   top->vga_px_rgb565 = 0;
   top->cam_pclk = 0;
   top->cam_vsync = 0;
@@ -616,6 +647,7 @@ int main(int argc, char **argv) {
   top->cam_d = 0;
   top->cam_sio_d_in = 1;
   top->cam_stream_rd_en = 0;
+  top->gpio_in = 0;
   top->ext_irq_in = 0;
 
   // 100 MHz 主频对应串口位周期 (Linux ns16550a 115200 -> 16*54 = 864 cycles)
@@ -766,6 +798,17 @@ int main(int argc, char **argv) {
       std::fprintf(stderr, "\n[verilator] Reached --max-cycles=%llu (pc=0x%08x)\n",
                    static_cast<unsigned long long>(max_cycles), top->dbg_pc);
       break;
+    }
+  }
+
+  if (!fb_dump_path.empty()) {
+    uint32_t fb_addr = top->vga_fb_base ? top->vga_fb_base : 0x87F00000u;
+    if (dump_fb_ppm(fb_dump_path, ram, fb_addr)) {
+      std::fprintf(stderr, "[verilator] Dumped 640x480 RGB565 framebuffer (0x%08x) -> %s\n",
+                   fb_addr, fb_dump_path.c_str());
+    } else {
+      std::fprintf(stderr, "[verilator] Failed to dump framebuffer (0x%08x) -> %s\n",
+                   fb_addr, fb_dump_path.c_str());
     }
   }
 

@@ -44,6 +44,13 @@ module mig_ddr2_bridge #(
   input  wire         mig_clk,
   input  wire         mig_rst,
 
+  // 75 MHz MIG 侧独立 128-bit DMA 只读端口 (供 VGA Read DMA 使用，零侵入 100 MHz CPU 路径)
+  input  wire         dma_rd_req,
+  input  wire [26:0]  dma_rd_addr,
+  output wire         dma_rd_gnt,
+  output wire         dma_rd_valid,
+  output wire [127:0] dma_rd_data,
+
   // Xilinx MIG 7 Series Native 128-bit 用户接口 (mig_clk 域)
   input  wire         init_calib_complete,
   output reg  [26:0]  app_addr,
@@ -232,7 +239,7 @@ module mig_ddr2_bridge #(
   end
 
   // ==========================================================================
-  // 4. mig_clk (75 MHz) 后端状态机 (严格保序消费 u_req_fifo + UG586 握手)
+  // 4. mig_clk (75 MHz) 后端状态机 (CPU u_req_fifo 与 VGA DMA 公平轮询仲裁 + UG586 握手)
   // ==========================================================================
   localparam [2:0]
     M_IDLE     = 3'd0,
@@ -244,14 +251,24 @@ module mig_ddr2_bridge #(
   reg [2:0] m_state;
   reg       cmd_done;
   reg       wdf_done;
+  reg       m_rd_owner;   // 0 = CPU (u_rsp_fifo), 1 = DMA (dma_rd_*)
+  reg       dma_turn;     // 公平轮询令牌: CPU 与 VGA DMA 并发时交替服务，双方永不饿死
 
   wire         m_is_wr = req_rd_data[171];
   wire [26:0]  m_addr  = req_rd_data[170:144];
   wire [15:0]  m_wmask = req_rd_data[143:128];
   wire [127:0] m_wdata = req_rd_data[127:0];
 
-  assign req_rd_en = (m_state == M_IDLE) && init_calib_complete && !req_rd_empty;
-  assign rsp_wr_en = (m_state == M_READ_DAT) && app_rd_data_valid && !rsp_wr_full;
+  wire cpu_has_req = !req_rd_empty;
+  wire dma_has_req = dma_rd_req;
+  wire pick_dma    = (m_state == M_IDLE) && init_calib_complete && dma_has_req && (!cpu_has_req || dma_turn);
+  wire pick_cpu    = (m_state == M_IDLE) && init_calib_complete && cpu_has_req && (!dma_has_req || !dma_turn);
+
+  assign req_rd_en    = pick_cpu;
+  assign dma_rd_gnt   = pick_dma;
+  assign rsp_wr_en    = (m_state == M_READ_DAT) && !m_rd_owner && app_rd_data_valid && !rsp_wr_full;
+  assign dma_rd_valid = (m_state == M_READ_DAT) &&  m_rd_owner && app_rd_data_valid;
+  assign dma_rd_data  = app_rd_data;
 
   always @(posedge mig_clk or posedge mig_rst) begin
     if (mig_rst) begin
@@ -264,15 +281,27 @@ module mig_ddr2_bridge #(
       app_wdf_wren <= 1'b0;
       cmd_done     <= 1'b0;
       wdf_done     <= 1'b0;
+      m_rd_owner   <= 1'b0;
+      dma_turn     <= 1'b0;
     end
     else begin
       case (m_state)
         M_IDLE: begin
           app_en       <= 1'b0;
           app_wdf_wren <= 1'b0;
-          if (init_calib_complete && !req_rd_empty) begin
-            // req_rd_en=1 于本拍上升沿弹出请求，下拍在 M_LAUNCH 发射至 MIG
-            m_state <= M_LAUNCH;
+          if (pick_dma) begin
+            m_rd_owner <= 1'b1;
+            dma_turn   <= 1'b0;
+            app_addr   <= dma_rd_addr;
+            app_cmd    <= CMD_READ;
+            app_en     <= 1'b1;
+            m_state    <= M_READ_CMD;
+          end
+          else if (pick_cpu) begin
+            // req_rd_en=1 于本拍上升沿弹出 CPU 请求，下拍在 M_LAUNCH 发射至 MIG
+            m_rd_owner <= 1'b0;
+            dma_turn   <= 1'b1;
+            m_state    <= M_LAUNCH;
           end
         end
 
@@ -318,7 +347,12 @@ module mig_ddr2_bridge #(
         end
 
         M_READ_DAT: begin
-          if (app_rd_data_valid && !rsp_wr_full) begin
+          if (m_rd_owner) begin
+            if (app_rd_data_valid) begin
+              m_state <= M_IDLE;
+            end
+          end
+          else if (app_rd_data_valid && !rsp_wr_full) begin
             // rsp_wr_en=1 于本拍上升沿写入 128-bit app_rd_data 到 u_rsp_fifo
             m_state <= M_IDLE;
           end

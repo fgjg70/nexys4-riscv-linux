@@ -196,10 +196,24 @@ module top_nexys4_ddr (
   end
   wire vga_rst = vga_rst_sync[1];
 
-  // ---- 100 MHz SoC <-> 75 MHz MIG 128-bit 异步 FIFO 解耦桥 ----
+  // ---- 100 MHz SoC <-> 75 MHz MIG 128-bit 异步 FIFO 解耦桥 (+ 75 MHz VGA Read DMA 端口) ----
   wire        ram_req, ram_we, ram_ack, ram_err;
   wire [31:0] ram_addr, ram_wdata, ram_rdata;
   wire [3:0]  ram_wstrb;
+
+  wire         vga_dma_en;
+  wire [31:0]  vga_fb_base;
+  wire         vga_dma_underrun;
+  wire         vga_px_active;
+  wire [9:0]   vga_px_x;
+  wire [9:0]   vga_px_y;
+  wire [15:0]  vga_px_rgb565;
+
+  wire         dma_rd_req;
+  wire [26:0]  dma_rd_addr;
+  wire         dma_rd_gnt;
+  wire         dma_rd_valid;
+  wire [127:0] dma_rd_data;
 
   mig_ddr2_bridge u_mig_bridge (
     .sys_clk             (clk_100m),
@@ -214,6 +228,11 @@ module top_nexys4_ddr (
     .ram_err             (ram_err),
     .mig_clk             (ui_clk),
     .mig_rst             (ui_clk_sync_rst),
+    .dma_rd_req          (dma_rd_req),
+    .dma_rd_addr         (dma_rd_addr),
+    .dma_rd_gnt          (dma_rd_gnt),
+    .dma_rd_valid        (dma_rd_valid),
+    .dma_rd_data         (dma_rd_data),
     .init_calib_complete (init_calib_complete),
     .app_addr            (app_addr),
     .app_cmd             (app_cmd),
@@ -226,6 +245,27 @@ module top_nexys4_ddr (
     .app_wdf_rdy         (app_wdf_rdy),
     .app_rd_data         (app_rd_data),
     .app_rd_data_valid   (app_rd_data_valid)
+  );
+
+  // ---- 75 MHz MIG -> 25 MHz VGA RGB565 帧缓冲 Read DMA (128×128-bit 行异步 FIFO) ----
+  vga_dma u_vga_dma (
+    .dma_en_sys          (vga_dma_en),
+    .fb_base_sys         (vga_fb_base),
+    .mig_clk             (ui_clk),
+    .mig_rst             (ui_clk_sync_rst),
+    .init_calib_complete (init_calib_complete),
+    .dma_rd_req          (dma_rd_req),
+    .dma_rd_addr         (dma_rd_addr),
+    .dma_rd_gnt          (dma_rd_gnt),
+    .dma_rd_valid        (dma_rd_valid),
+    .dma_rd_data         (dma_rd_data),
+    .vga_clk             (clk_25m),
+    .vga_rst             (vga_rst),
+    .px_active           (vga_px_active),
+    .px_x                (vga_px_x),
+    .px_y                (vga_px_y),
+    .px_rgb565           (vga_px_rgb565),
+    .underrun_tgl        (vga_dma_underrun)
   );
 
   // ---- microSD SPI 引脚三态/固定上拉映射 ----
@@ -246,6 +286,9 @@ module top_nexys4_ddr (
   // ---- RV32IMA Linux-Ready SoC 核心 ----
   wire [31:0] dbg_pc;
   wire        dbg_illegal;
+  wire [23:0] gpio_out;
+  wire [23:0] gpio_oe;
+  wire [15:0] diag_led;
 
   rv32_soc #(
     .RESET_PC        (`SOC_ROM_BASE),
@@ -275,10 +318,13 @@ module top_nexys4_ddr (
     .sd_cd_n           (SD_CD),
     .vga_clk           (clk_25m),
     .vga_rst           (vga_rst),
-    .vga_px_active     (),
-    .vga_px_x          (),
-    .vga_px_y          (),
-    .vga_px_rgb565     (16'd0),
+    .vga_dma_en        (vga_dma_en),
+    .vga_fb_base       (vga_fb_base),
+    .vga_dma_underrun  (vga_dma_underrun),
+    .vga_px_active     (vga_px_active),
+    .vga_px_x          (vga_px_x),
+    .vga_px_y          (vga_px_y),
+    .vga_px_rgb565     (vga_px_rgb565),
     .vga_r             (VGA_R),
     .vga_g             (VGA_G),
     .vga_b             (VGA_B),
@@ -296,6 +342,9 @@ module top_nexys4_ddr (
     .cam_stream_rd_en  (1'b0),
     .cam_stream_rgb565 (),
     .cam_stream_empty  (),
+    .gpio_in           ({SW, diag_led}),
+    .gpio_out          (gpio_out),
+    .gpio_oe           (gpio_oe),
     .ext_irq_in        (3'd0),
     .dbg_pc            (dbg_pc),
     .dbg_id_pc         (),
@@ -305,17 +354,19 @@ module top_nexys4_ddr (
     .uart_tx_byte      ()
   );
 
-  // ---- 心跳与板载 LED 诊断 (clk_100m 域，~1.49 Hz) ----
+  // ---- 心跳与板载 LED 诊断 (clk_100m 域，~1.49 Hz; 软件置 DIROUT[i]=1 即接管对应 LED[i]) ----
   reg [25:0] hb_cnt;
   always @(posedge clk_100m or posedge soc_rst) begin
     if (soc_rst) hb_cnt <= 26'd0;
     else         hb_cnt <= hb_cnt + 26'd1;
   end
 
-  assign LED[0]    = init_calib_complete;
-  assign LED[1]    = mmcm_locked;
-  assign LED[2]    = hb_cnt[25];
-  assign LED[14:3] = SW[0] ? dbg_pc[27:16] : dbg_pc[15:4];
-  assign LED[15]   = dbg_illegal;
+  assign diag_led[0]    = init_calib_complete;
+  assign diag_led[1]    = mmcm_locked;
+  assign diag_led[2]    = hb_cnt[25];
+  assign diag_led[14:3] = SW[0] ? dbg_pc[27:16] : dbg_pc[15:4];
+  assign diag_led[15]   = dbg_illegal;
+
+  assign LED = (gpio_oe[15:0] & gpio_out[15:0]) | (~gpio_oe[15:0] & diag_led);
 
 endmodule

@@ -15,16 +15,16 @@ digital/
 │   ├── common/       # 纯 Verilog 跨时钟域基础件（async_fifo.v 格雷码双时钟异步 FIFO）
 │   ├── cpu/          # 单发射五级流水线 RV32IMA 核（M/S/U 特权级 + S-CSR/委托 + SRET/SFENCE.VMA）
 │   ├── soc/          # Sv32 MMU（sv32_mmu.v）、8 KB 2路 VIPT icache/dcache (+256 B 物理标签 L0D)、soc_bus、bootrom、mig_ddr2_bridge、rv32_soc
-│   ├── periph/       # 标准 SiFive clint.v、plic.v（Context 0 M-mode + Context 1 S-mode）、NS16550A uart_16550.v、双视图 sifive,spi0 spi_master.v
-│   ├── video/        # 640×480@60Hz 12-bit RGB444 VGA 控制器（vga_ctrl.v）
+│   ├── periph/       # 标准 SiFive clint.v、plic.v（Context 0 M-mode + Context 1 S-mode）、NS16550A uart_16550.v、双视图 sifive,spi0 spi_master.v、brcm,bcm6345-gpio gpio_mmio.v
+│   ├── video/        # 640×480@60Hz 12-bit RGB444 VGA 控制器（vga_ctrl.v）+ 75 MHz MIG Read DMA 行异步 FIFO（vga_dma.v）
 │   └── camera/       # JA+JB Pmod OV5640 16-bit SCCB（ov5640_sccb.v）+ cam_pclk 异步采集（ov5640_capture.v）
 ├── fpga/
 │   └── nexys4_ddr/   # 实板顶层 top_nexys4_ddr.v、nexys4_ddr.xdc、官方 mig.prj、build_project.tcl（支持 bist/linux 双 ROM）、synth_ooc.tcl
-├── sim/              # 严格纯 Verilog 回归测试台（30/30 双模式：含 tb_soc_priv_s / tb_soc_sv32 / tb_bootrom_linux / tb_linux_soc / tb_periph_stage2）+ verilator/ 高速交互仿真平台
+├── sim/              # 严格纯 Verilog 回归测试台（30/30 双模式：含 tb_soc_priv_s / tb_soc_sv32 / tb_bootrom_linux / tb_linux_soc / tb_periph_stage2）+ verilator/ 高速交互仿真平台（含 --fb-dump 截图）
 ├── sw/
 │   ├── board_bist/   # 实板硬件上电自检 BootROM（board_bist.hex）
-│   ├── bootrom_linux/# 16 KB Linux 启动加载器（v2.1：sifive,spi0 8B FIFO 突发 + MBR/LBA1 回退 + USB-UART NX4U + send_uart.py）
-│   ├── linux/        # 标准 Sv32 / nommu 设备树（含 sifive,spi0 + mmc_spi）、Linux defconfig（ext4/vfat/swap）、MBR+LBA1 SD 打包器（mk_sd_image.py）与构建脚本（build_linux.sh）
+│   ├── bootrom_linux/# 16 KB Linux 启动加载器（v2.2：sifive,spi0 8B FIFO 突发 + MBR/LBA1 回退 + VGA FB 自动使能 + USB-UART NX4U + send_uart.py）
+│   ├── linux/        # 标准 Sv32 / nommu 设备树（含 sifive,spi0 + simple-framebuffer + gpio-mmio）、Linux defconfig（ext4/fbcon/gpio）、MBR+LBA1 SD 打包器与构建脚本
 │   └── soc_test/     # 统一主存 SoC 端到端 C 验证固件
 ├── tools/            # 回归脚本（verify.py）、汇编器（asm.py，支持 S-CSR/sret/sfence.vma）、ELF/HEX 转换工具
 └── docs/             # 架构规划与实测记录（ARCHITECTURE.md）、五轮优化签核（AUDIT_OPTIMIZATION.md）与迁移溯源（MIGRATION-NOTES.md）
@@ -37,10 +37,10 @@ digital/
 | 指标 | 实测占用 / 结果（Phase D+C：M/S/U + Sv32 MMU + 100 MHz + Linux BootROM） | 占比 / 裕量与对比 |
 |---|---|---|
 | **特权级与 MMU** | **M/S/U 三态 + `medeleg`/`mideleg` + S-CSR + PLIC Context 1**；**Sv32 MMU**（双侧 1 项微 TLB + 8 项全相联主 TLB，支持 4 KB/4 MB 巨页 + D-Cache 脏行一致性硬件 PTW + `SFENCE.VMA` + 物理标签 VIPT I$/D$/L0D） | `tb_linux_soc` (`soc_test.hex`) 保持 **`85,497` 周期（0 Bare-mode IPC 退化）**；`tb_soc_priv_s` `3,351` 周期、`tb_soc_sv32` `33,980` 周期全通过 |
-| **OOC `rv32_soc` 资源** | **`9,275` LUT**（含 590 LUTRAM）/ **`5,350` FF（0 Latch）** / **`9.0` BRAM Tile** / **`4` DSP48E1**（含 8-bit Epoch BTB + 双视图 8B FIFO `sifive,spi0`） | LUT **14.63%** / FF **4.22%** / BRAM **6.67%** / DSP **1.67%** |
-| **OOC `sys_clk` 主频** | **`100.25 MHz`**（**`WNS = +0.025 ns`，`TNS = 0.000 ns`，`0 / 14,810` 违例，`WHS = +0.059 ns`**） | 默认 `opt/place/route` 一次达标 100 MHz，0 拥塞热点；`cam_pclk` +15.392 ns / `vga_clk` +35.619 ns |
+| **OOC `rv32_soc` 资源** | **`9,502` LUT**（含 590 LUTRAM）/ **`5,486` FF（0 Latch）** / **`9.0` BRAM Tile** / **`4` DSP48E1**（含 8-bit Epoch BTB + 双视图 `sifive,spi0` + `gpio_mmio` + 非缓存 FB 窗口）；独立 `vga_dma` OOC 占 **`228` LUT / `246` FF / `2.0` BRAM** | LUT **14.99%** / FF **4.33%** / BRAM **6.67%** / DSP **1.67%**；`vga_dma` `mig_clk` +9.087 ns / `vga_clk` +32.957 ns |
+| **OOC `sys_clk` 主频** | **`101.84 MHz`**（**`WNS = +0.181 ns`，`TNS = 0.000 ns`，`0 / 15,004` 违例，`WHS = +0.077 ns`**） | 默认 `opt/place/route` 一次达标 100 MHz，0 拥塞热点；`cam_pclk` +15.139 ns / `vga_clk` +35.858 ns |
 | **全芯片 Linux 比特流 (`top_nexys4_ddr`)** | 含真实 `clk_wiz_0` + `mig_7series_0` (128 MB DDR2) + Sv32 MMU + `bootrom_linux.hex`：**`12,527` LUT (19.76%) / `8,869` FF (6.99%, 0 Latch) / `13.5` BRAM (10.00%) / `4` DSP** | **`WNS = +0.170 ns` (`clk_100m` 101.73 MHz, `0 / 30,275` 违例), `WHS = +0.032 ns` (`0 / 30,274`), `ui_clk` +4.553 ns, `0 DRC Errors`**, 已签核 `.bit` + QSPI `SPIx4` `.bin` |
-| **Linux 存储与引导软件栈** | 16 KB `bootrom_linux.hex` v2.1（`sifive,spi0` 8B FIFO 突发 + MBR/LBA1 回退 + USB-UART `NX4U`）+ Sv32/nommu DTS（直连 `spi-sifive` + `mmc_spi` -> `/dev/mmcblk0` ext4/swap）+ Verilator 交互仿真平台 | `tb_bootrom_linux` 真实 MBR+LBA1 SDHC 引导与 `tb_periph_stage2` `sifive,spi0` 全特性仿真通过；详见 [sw/linux/README.md](sw/linux/README.md) 与 [sim/verilator/README.md](sim/verilator/README.md) |
+| **Linux 存储、显存与外设栈** | 16 KB `bootrom_linux.hex` v2.2（`sifive,spi0` 8B FIFO 突发 + MBR/LBA1 + VGA FB 自动使能）+ Sv32/nommu DTS（直连 `spi-sifive`/`mmc_spi` `/dev/mmcblk0` + `simple-framebuffer` `/dev/fb0` + `brcm,bcm6345-gpio` `/dev/gpiochip0`）+ Verilator 平台 | `tb_bootrom_linux` 端到端引导与 `tb_periph_stage2` 7 项外设（含三时钟域 VGA Read DMA 并发仲裁 + VBLANK 翻页 + GPIO）全通过；见 [sw/linux/README.md](sw/linux/README.md) |
 
 ---
 
@@ -53,9 +53,10 @@ digital/
 | `0x0C00_0000 .. 0x0C3F_FFFF` | `plic` | — | 标准 RISC-V PLIC（7 路中断源，**Context 0 M-mode + Context 1 S-mode**） |
 | `0x1000_0000 .. 0x1000_0FFF` | `uart_16550` | **Source 1** | 标准 NS16550A（兼容 Linux 8250 驱动） |
 | `0x1000_1000 .. 0x1000_1FFF` | `spi_master` | **Source 2** | 双视图 microSD SPI 主控制器：`+0x000` 兼容视图/卡检测，`+0x100` 标准 **`sifive,spi0`**（8B TX/RX FIFO，Mode 0..3，Linux `/dev/mmcblk0`） |
-| `0x1000_2000 .. 0x1000_2FFF` | `vga_ctrl` | **Source 3** | VESA 640×480@60Hz 12-bit VGA（上电彩条自检 + RGB565 流） |
+| `0x1000_2000 .. 0x1000_2FFF` | `vga_ctrl` | **Source 3** | VESA 640×480@60Hz 12-bit VGA（彩条自检 + 75 MHz MIG Read DMA 帧缓冲 `0x87F0_0000` -> Linux `/dev/fb0`） |
 | `0x1000_3000 .. 0x1000_3FFF` | `ov5640_capture` | **Source 4** | 16-bit SCCB (`0x3C`) + `cam_pclk` 异步 FIFO RGB565 采集 |
-| `0x8000_0000 .. 0x87FF_FFFF` | **128 MB DDR2** | — | 统一主存（Sv32 MMU + 8 KB 2 路 VIPT I/D-Cache + 256 B L0D + `mig_ddr2_bridge` 128-bit 异步 FIFO 桥） |
+| `0x1000_4000 .. 0x1000_4FFF` | `gpio_mmio` | — | 标准 **`brcm,bcm6345-gpio`** 24-bit 板载 GPIO（`LED[15:0]` + `SW[7:0]` -> Linux `/dev/gpiochip0`） |
+| `0x8000_0000 .. 0x87FF_FFFF` | **128 MB DDR2** | — | 统一主存（`0x8000_0000..0x87DF_FFFF` 可缓存 + 顶端 `0x87E0_0000..0x87FF_FFFF` 2 MiB 非缓存 DMA/VGA 帧缓冲） |
 
 ---
 
