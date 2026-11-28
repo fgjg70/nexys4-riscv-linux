@@ -91,7 +91,10 @@ ov5640_demo preview --double-buf      # 乒乓双缓冲 (0x87E0_0000 <-> 0x87F0_
 ov5640_demo snap /mnt/sd/photo.ppm    # 单帧 ONESHOT 抓拍并保存至 32 GB SD 卡 ext4 分区
 ov5640_demo pattern                   # 免摄像头绘制 640x480 彩条渐变测试图
 
-# 5) 如需将 32 GB 卡剩余空间全部扩容给 ext4 分区 (在主机 Linux 执行):
+# 5) 一键运行板载 Linux 综合基准跑分 (已预装 /usr/bin/nx4_bench)
+nx4_bench                             # 实测 CPU MIPS/IPC、4 MiB DDR2 带宽、32 GB SD ext4 读写、/dev/fb0 FPS
+
+# 6) 如需将 32 GB 卡剩余空间全部扩容给 ext4 分区 (在主机 Linux 执行):
 # sudo growpart /dev/sdX 2 && sudo e2fsck -f /dev/sdX2 && sudo resize2fs /dev/sdX2
 ```
 若希望 Linux 直接以 `/dev/mmcblk0p2` 作为持久化根目录（不走 ram0 initramfs），只需将 `sw/linux/nexys4_rv32_sv32.dts` 中 `chosen.bootargs` 改为：

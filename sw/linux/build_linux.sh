@@ -44,6 +44,8 @@ make -C busybox ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" CONFIG_PREFIX="$WORK_D
 mkdir -p "$WORK_DIR/rootfs"/{dev,proc,sys,tmp,etc,mnt,root,usr/bin}
 "${CROSS_COMPILE}gcc" -O2 -static -march=rv32ima_zicsr_zifencei -mabi=ilp32 \
   -o "$WORK_DIR/rootfs/usr/bin/ov5640_demo" "$SCRIPT_DIR/ov5640_demo.c"
+"${CROSS_COMPILE}gcc" -O2 -static -march=rv32ima_zicsr_zifencei -mabi=ilp32 \
+  -o "$WORK_DIR/rootfs/usr/bin/nx4_bench" "$SCRIPT_DIR/../bench/nx4_bench.c"
 cat > "$WORK_DIR/rootfs/init" <<'EOF'
 #!/bin/sh
 mount -t proc none /proc

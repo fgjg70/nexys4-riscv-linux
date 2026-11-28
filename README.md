@@ -22,6 +22,7 @@ digital/
 │   └── nexys4_ddr/   # 实板顶层 top_nexys4_ddr.v、nexys4_ddr.xdc、官方 mig.prj、build_project.tcl（支持 bist/linux 双 ROM）、synth_ooc.tcl
 ├── sim/              # 严格纯 Verilog 回归测试台（30/30 双模式：含 tb_soc_priv_s / tb_soc_sv32 / tb_bootrom_linux / tb_linux_soc / tb_periph_stage2）+ verilator/ 高速交互仿真平台（含 --fb-dump 截图）
 ├── sw/
+│   ├── bench/        # 周期精确 RV32IMA 硬件基准（build_bench.py, 零 GCC）+ 板载 Linux 综合跑分工具（nx4_bench.c -> /usr/bin/nx4_bench）
 │   ├── board_bist/   # 实板硬件上电自检 BootROM（board_bist.hex）
 │   ├── bootrom_linux/# 16 KB Linux 启动加载器（v2.2：sifive,spi0 8B FIFO 突发 + MBR/LBA1 回退 + VGA FB 自动使能 + USB-UART NX4U + send_uart.py）
 │   ├── linux/        # 标准 Sv32 / nommu 设备树（含 sifive,spi0 + simple-framebuffer + gpio-mmio）、Linux defconfig、OV5640 预览/拍照工具（ov5640_demo.c）、MBR+LBA1 SD 打包器与构建脚本
@@ -39,8 +40,9 @@ digital/
 | **特权级与 MMU** | **M/S/U 三态 + `medeleg`/`mideleg` + S-CSR + PLIC Context 1**；**Sv32 MMU**（双侧 1 项微 TLB + 8 项全相联主 TLB，支持 4 KB/4 MB 巨页 + D-Cache 脏行一致性硬件 PTW + `SFENCE.VMA` + 物理标签 VIPT I$/D$/L0D） | `tb_linux_soc` (`soc_test.hex`) 保持 **`85,497` 周期（0 Bare-mode IPC 退化）**；`tb_soc_priv_s` `3,351` 周期、`tb_soc_sv32` `33,980` 周期全通过 |
 | **OOC `rv32_soc` 资源** | **`9,622` LUT**（含 590 LUTRAM）/ **`5,566` FF（0 Latch）** / **`9.0` BRAM Tile** / **`4` DSP48E1**；独立 OOC：**`vga_dma`** `228 LUT / 246 FF / 2.0 BRAM`，**`cam_dma`** `135 LUT / 375 FF / 2.0 BRAM` | LUT **15.18%** / FF **4.39%** / BRAM **6.67%** / DSP **1.67%**；`vga_dma` `mig_clk` +9.087 ns、`cam_dma` `mig_clk` +8.437 ns / `cam_pclk` +14.603 ns |
 | **OOC `sys_clk` 主频** | **`100.00 MHz`**（**`WNS = +0.000 ns`，`TNS = 0.000 ns`，`0 / 15,146` 违例**） | 默认 `opt/place/route` 一次达标 100 MHz，0 拥塞热点；`cam_pclk` +14.532 ns / `vga_clk` +35.723 ns |
-| **全芯片 Linux 比特流 (`top_nexys4_ddr`)** | 含真实 `clk_wiz_0` + `mig_7series_0` (128 MB DDR2) + Sv32 MMU + `bootrom_linux.hex`：**`12,527` LUT (19.76%) / `8,869` FF (6.99%, 0 Latch) / `13.5` BRAM (10.00%) / `4` DSP** | **`WNS = +0.170 ns` (`clk_100m` 101.73 MHz, `0 / 30,275` 违例), `WHS = +0.032 ns` (`0 / 30,274`), `ui_clk` +4.553 ns, `0 DRC Errors`**, 已签核 `.bit` + QSPI `SPIx4` `.bin` |
-| **Linux 存储、显存与摄像头栈** | 16 KB `bootrom_linux.hex` v2.2 + Sv32/nommu DTS（`/dev/mmcblk0` + `/dev/fb0` + `/dev/gpiochip0`）+ **`ov5640_demo`**（SCCB 640×480 RGB565 初始化、双缓冲 VGA 实时预览、`ONESHOT` 抓拍存 32 GB SD 卡）+ Verilator 平台 | `tb_bootrom_linux` 端到端引导与 `tb_periph_stage2` 8 项外设（含四时钟域 OV5640 Write DMA → MIG 三路仲裁 → DDR2 双缓冲 → VGA Read DMA 实时预览 + `ONESHOT`）全通过；见 [sw/linux/README.md](sw/linux/README.md) |
+| **全芯片完整 Linux 比特流 (`top_nexys4_ddr`)** | 含真实 `clk_wiz_0` + `mig_7series_0` (128 MB DDR2) + Sv32 MMU + `sifive,spi0` + VGA Read DMA + OV5640 双缓冲 Write DMA + `gpio_mmio` + `bootrom_linux.hex` v2.2：**`13,712` LUT (21.63%) / `9,781` FF (7.71%, 0 Latch) / `17.5` BRAM (12.96%) / `4` DSP (1.67%)** | **`WNS = +0.003 ns` (`clk_100m` 100.03 MHz, `0 / 33,251` 违例), `WHS = +0.048 ns` (`0 / 33,250`), `ui_clk` +4.162 ns, `clk_25m` +31.942 ns, `cam_pclk` +13.742 ns, `0 DRC Errors`**, 已签核 `.bit` (1.81 MiB) + QSPI `SPIx4` `.bin` |
+| **RTL 周期精确硬件基准 (`sw/bench/`)** | 真实 `rv32_soc` (`tb_linux_soc`, `ram_lat=4`, 100 MHz, 4/4 黄金校验和自证)：**`SHELLSORT_64` `0.846 IPC` (84.6 MIPS)**、**`CRC32_MEMCPY` `0.797 IPC` (79.7 MIPS)**、**`MATMUL_12x12` `0.654 IPC` (65.4 MIPS)**、**`DIV_REM_128`** `DIV_RADIX4` **`1.69×` 提速** (`-40.7%` 周期) | 非除法综合 **`0.736 IPC` (`73.6 MIPS @ 100 MHz`)**；另附 `/usr/bin/nx4_bench` 实测板载 DDR2 / 32 GB SD / `/dev/fb0` FPS；见 [sw/bench/README.md](sw/bench/README.md) |
+| **Linux 存储、显存与摄像头栈** | 16 KB `bootrom_linux.hex` v2.2 + Sv32/nommu DTS（`/dev/mmcblk0` + `/dev/fb0` + `/dev/gpiochip0`）+ **`ov5640_demo`** + **`nx4_bench`** + Verilator 交互平台 | `tb_bootrom_linux` 端到端引导与 `tb_periph_stage2` 8 项外设（含四时钟域 OV5640 Write DMA → MIG 三路仲裁 → DDR2 双缓冲 → VGA Read DMA 实时预览 + `ONESHOT`）全通过；见 [sw/linux/README.md](sw/linux/README.md) |
 
 ---
 
@@ -62,11 +64,12 @@ digital/
 
 ## 快速验证与构建
 
-1. **严格纯 Verilog 全量仿真回归**（**30/30**：`default(radix-2)` 15/15 + `DIV_RADIX4` 15/15，不传 `-sv`/`--sv`）：
+1. **严格纯 Verilog 全量仿真回归 & 硬件基准跑分**（**30/30**：`default(radix-2)` 15/15 + `DIV_RADIX4` 15/15，不传 `-sv`/`--sv`）：
 
 ```powershell
 python tools/verify.py
 python tools/verify.py --all-modes
+python sw/bench/build_bench.py --run
 ```
 
 2. **生成 Linux BootROM 镜像与打包 microSD / 串口下载 Linux**：
