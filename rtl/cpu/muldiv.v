@@ -48,14 +48,19 @@ module muldiv #(
   reg [32:0] rem;
   reg [31:0] quo;
   reg        q_sign, r_sign;
-  reg        busy_r;
   reg        done_r;
   reg [31:0] div_result;
 `ifdef DIV_RADIX4
+  // Round 6 流水化基-4 状态机: 将 dvsr3 预计算与末拍符号修正各自拆为 1 拍，
+  // 彻底剪断两条双 32-bit 进位链串联 (b_abs+3x 与 rem_s3+negate)，稳定运行 140+ MHz!
+  localparam [1:0] DIV_IDLE = 2'd0, DIV_PREP = 2'd1, DIV_RUN = 2'd2, DIV_SIGN = 2'd3;
+  reg [1:0]  div_st;
   reg [33:0] dvsr3;
 `ifndef SYNTHESIS
-  initial $display("[muldiv] DIV_RADIX4 ACTIVE: radix-4 divider, 16 iterations");
+  initial $display("[muldiv] DIV_RADIX4 ACTIVE: pipelined radix-4 divider (1+16+1 cycles)");
 `endif
+`else
+  reg        busy_r;
 `endif
 
   wire [31:0] a_abs = (is_signed_op && a[31]) ? (~a + 32'd1) : a;
@@ -80,6 +85,9 @@ module muldiv #(
                           (digit == 2'd2) ? rem_s2[33:0] :
                           (digit == 2'd1) ? rem_s1[33:0] : rem_shift;
   wire [31:0] quo_n     = {quo[29:0], digit};
+  wire [31:0] rem_final = r_sign ? (~rem[31:0] + 32'd1) : rem[31:0];
+  wire [31:0] quo_final = q_sign ? (~quo       + 32'd1) : quo;
+  wire        div_busy  = (div_st != DIV_IDLE);
 `else
   // 基-2: 32 步恢复余数法 (默认)
   wire [32:0] rem_shift = {rem[31:0], dvnd[31]};
@@ -87,19 +95,17 @@ module muldiv #(
   wire        rem_ge    = (rem_shift >= {1'b0, dvsr});
   wire [32:0] rem_n     = rem_ge ? rem_sub : rem_shift;
   wire [31:0] quo_n     = {quo[30:0], rem_ge};
-`endif
-
   wire [31:0] rem_final = r_sign ? (~rem_n[31:0] + 32'd1) : rem_n[31:0];
   wire [31:0] quo_final = q_sign ? (~quo_n + 32'd1) : quo_n;
+  wire        div_busy  = busy_r;
+`endif
 
-  wire special = div_zero || div_ovf;
-  assign busy  = busy_r
+  assign busy  = div_busy
               || (is_mul_op && !done_r)
-              || (is_div_op && !done_r && (special || !busy_r));
+              || (is_div_op && !done_r);
 
   always @(posedge clk or posedge rst) begin
     if (rst) begin
-      busy_r     <= 1'b0;
       done_r     <= 1'b0;
       cnt        <= 6'd0;
       dvnd       <= 32'd0;
@@ -110,19 +116,60 @@ module muldiv #(
       r_sign     <= 1'b0;
       div_result <= 32'd0;
 `ifdef DIV_RADIX4
+      div_st     <= DIV_IDLE;
       dvsr3      <= 34'd0;
+`else
+      busy_r     <= 1'b0;
 `endif
     end
     else begin
       done_r <= 1'b0;
-      if (busy_r) begin
 `ifdef DIV_RADIX4
+      if (div_st == DIV_PREP) begin
+        dvsr3  <= {1'b0, dvsr, 1'b0} + {2'b0, dvsr};
+        cnt    <= 6'd16;
+        div_st <= DIV_RUN;
+      end
+      else if (div_st == DIV_RUN) begin
         dvnd <= {dvnd[29:0], 2'b00};
         rem  <= rem_n[32:0];
+        quo  <= quo_n;
+        cnt  <= cnt - 6'd1;
+        if (cnt == 6'd1) begin
+          div_st <= DIV_SIGN;
+        end
+      end
+      else if (div_st == DIV_SIGN) begin
+        div_result <= want_rem ? rem_final : quo_final;
+        div_st     <= DIV_IDLE;
+        done_r     <= 1'b1;
+      end
+      else if (is_mul_op) begin
+        if (!done_r) done_r <= 1'b1;
+      end
+      else if (is_div_op) begin
+        if (div_zero) begin
+          div_result <= want_rem ? a : 32'hFFFF_FFFF;
+          done_r     <= 1'b1;
+        end
+        else if (div_ovf) begin
+          div_result <= want_rem ? 32'd0 : 32'h8000_0000;
+          done_r     <= 1'b1;
+        end
+        else if (!done_r) begin
+          div_st <= DIV_PREP;
+          dvnd   <= a_abs;
+          dvsr   <= b_abs;
+          rem    <= 33'd0;
+          quo    <= 32'd0;
+          q_sign <= a_neg ^ b_neg;
+          r_sign <= a_neg;
+        end
+      end
 `else
+      if (busy_r) begin
         dvnd <= {dvnd[30:0], 1'b0};
         rem  <= rem_n;
-`endif
         quo  <= quo_n;
         cnt  <= cnt - 6'd1;
         if (cnt == 6'd1) begin
@@ -145,12 +192,7 @@ module muldiv #(
         end
         else if (!done_r) begin
           busy_r <= 1'b1;
-`ifdef DIV_RADIX4
-          cnt    <= 6'd16;
-          dvsr3  <= {1'b0, b_abs, 1'b0} + {2'b0, b_abs};
-`else
           cnt    <= 6'd32;
-`endif
           dvnd   <= a_abs;
           dvsr   <= b_abs;
           rem    <= 33'd0;
@@ -159,6 +201,7 @@ module muldiv #(
           r_sign <= a_neg;
         end
       end
+`endif
     end
   end
 

@@ -212,53 +212,81 @@ module sv32_mmu #(
   assign sfence_done  = sfence_req && (state == M_IDLE);
   assign itlb_serving = (state != M_IDLE) && !walk_is_d;
 
-  // 主 TLB 全相联查找 (仅在 M_CHECK 状态消费)
-  reg        mitlb_hit;
-  reg        mitlb_hit_super;
-  reg [19:0] mitlb_hit_vpn;
-  reg [19:0] mitlb_hit_ppn;
-  reg [4:0]  mitlb_hit_perm;
-
-  reg        mdtlb_hit;
-  reg        mdtlb_hit_super;
-  reg [19:0] mdtlb_hit_vpn;
-  reg [19:0] mdtlb_hit_ppn;
-  reg [4:0]  mdtlb_hit_perm;
-
+  // 主 TLB 全相联查找 (Round 6B: 平衡二叉树归约替代 8 级串行 for-if 优先链，省 3 级 LUT6 + 消拥塞!)
+  reg  [ITLB_ENTRIES-1:0] mi_m;
+  reg  [DTLB_ENTRIES-1:0] md_m;
   integer k;
   always @(*) begin
-    mitlb_hit       = 1'b0;
-    mitlb_hit_super = 1'b0;
-    mitlb_hit_vpn   = 20'd0;
-    mitlb_hit_ppn   = 20'd0;
-    mitlb_hit_perm  = 5'd0;
     for (k = 0; k < ITLB_ENTRIES; k = k + 1) begin
-      if (itlb_vld[k] && (walk_va[31:22] == itlb_vpn[k][19:10]) &&
-          (itlb_super[k] || (walk_va[21:12] == itlb_vpn[k][9:0]))) begin
-        mitlb_hit       = 1'b1;
-        mitlb_hit_super = itlb_super[k];
-        mitlb_hit_vpn   = itlb_vpn[k];
-        mitlb_hit_ppn   = itlb_ppn[k];
-        mitlb_hit_perm  = itlb_perm[k];
-      end
+      mi_m[k] = itlb_vld[k] && (walk_va[31:22] == itlb_vpn[k][19:10]) &&
+                (itlb_super[k] || (walk_va[21:12] == itlb_vpn[k][9:0]));
     end
-
-    mdtlb_hit       = 1'b0;
-    mdtlb_hit_super = 1'b0;
-    mdtlb_hit_vpn   = 20'd0;
-    mdtlb_hit_ppn   = 20'd0;
-    mdtlb_hit_perm  = 5'd0;
     for (k = 0; k < DTLB_ENTRIES; k = k + 1) begin
-      if (dtlb_vld[k] && (walk_va[31:22] == dtlb_vpn[k][19:10]) &&
-          (dtlb_super[k] || (walk_va[21:12] == dtlb_vpn[k][9:0]))) begin
-        mdtlb_hit       = 1'b1;
-        mdtlb_hit_super = dtlb_super[k];
-        mdtlb_hit_vpn   = dtlb_vpn[k];
-        mdtlb_hit_ppn   = dtlb_ppn[k];
-        mdtlb_hit_perm  = dtlb_perm[k];
-      end
+      md_m[k] = dtlb_vld[k] && (walk_va[31:22] == dtlb_vpn[k][19:10]) &&
+                (dtlb_super[k] || (walk_va[21:12] == dtlb_vpn[k][9:0]));
     end
   end
+
+  // 打包每项 46-bit: {super(1), vpn(20), ppn(20), perm(5)}，3 级平衡二叉树择优 (与原高索引优先语义 100% 等价)
+  wire [45:0] mi_e0 = {itlb_super[0], itlb_vpn[0], itlb_ppn[0], itlb_perm[0]};
+  wire [45:0] mi_e1 = {itlb_super[1], itlb_vpn[1], itlb_ppn[1], itlb_perm[1]};
+  wire [45:0] mi_e2 = {itlb_super[2], itlb_vpn[2], itlb_ppn[2], itlb_perm[2]};
+  wire [45:0] mi_e3 = {itlb_super[3], itlb_vpn[3], itlb_ppn[3], itlb_perm[3]};
+  wire [45:0] mi_e4 = {itlb_super[4], itlb_vpn[4], itlb_ppn[4], itlb_perm[4]};
+  wire [45:0] mi_e5 = {itlb_super[5], itlb_vpn[5], itlb_ppn[5], itlb_perm[5]};
+  wire [45:0] mi_e6 = {itlb_super[6], itlb_vpn[6], itlb_ppn[6], itlb_perm[6]};
+  wire [45:0] mi_e7 = {itlb_super[7], itlb_vpn[7], itlb_ppn[7], itlb_perm[7]};
+
+  wire        mi_h01 = mi_m[0] || mi_m[1];
+  wire        mi_h23 = mi_m[2] || mi_m[3];
+  wire        mi_h45 = mi_m[4] || mi_m[5];
+  wire        mi_h67 = mi_m[6] || mi_m[7];
+  wire [45:0] mi_d01 = mi_m[1] ? mi_e1 : mi_e0;
+  wire [45:0] mi_d23 = mi_m[3] ? mi_e3 : mi_e2;
+  wire [45:0] mi_d45 = mi_m[5] ? mi_e5 : mi_e4;
+  wire [45:0] mi_d67 = mi_m[7] ? mi_e7 : mi_e6;
+
+  wire        mi_h03 = mi_h01 || mi_h23;
+  wire        mi_h47 = mi_h45 || mi_h67;
+  wire [45:0] mi_d03 = mi_h23 ? mi_d23 : mi_d01;
+  wire [45:0] mi_d47 = mi_h67 ? mi_d67 : mi_d45;
+
+  wire        mitlb_hit       = mi_h03 || mi_h47;
+  wire [45:0] mi_best         = mi_h47 ? mi_d47 : mi_d03;
+  wire        mitlb_hit_super = mitlb_hit ? mi_best[45]    : 1'b0;
+  wire [19:0] mitlb_hit_vpn   = mitlb_hit ? mi_best[44:25] : 20'd0;
+  wire [19:0] mitlb_hit_ppn   = mitlb_hit ? mi_best[24:5]  : 20'd0;
+  wire [4:0]  mitlb_hit_perm  = mitlb_hit ? mi_best[4:0]   : 5'd0;
+
+  wire [45:0] md_e0 = {dtlb_super[0], dtlb_vpn[0], dtlb_ppn[0], dtlb_perm[0]};
+  wire [45:0] md_e1 = {dtlb_super[1], dtlb_vpn[1], dtlb_ppn[1], dtlb_perm[1]};
+  wire [45:0] md_e2 = {dtlb_super[2], dtlb_vpn[2], dtlb_ppn[2], dtlb_perm[2]};
+  wire [45:0] md_e3 = {dtlb_super[3], dtlb_vpn[3], dtlb_ppn[3], dtlb_perm[3]};
+  wire [45:0] md_e4 = {dtlb_super[4], dtlb_vpn[4], dtlb_ppn[4], dtlb_perm[4]};
+  wire [45:0] md_e5 = {dtlb_super[5], dtlb_vpn[5], dtlb_ppn[5], dtlb_perm[5]};
+  wire [45:0] md_e6 = {dtlb_super[6], dtlb_vpn[6], dtlb_ppn[6], dtlb_perm[6]};
+  wire [45:0] md_e7 = {dtlb_super[7], dtlb_vpn[7], dtlb_ppn[7], dtlb_perm[7]};
+
+  wire        md_h01 = md_m[0] || md_m[1];
+  wire        md_h23 = md_m[2] || md_m[3];
+  wire        md_h45 = md_m[4] || md_m[5];
+  wire        md_h67 = md_m[6] || md_m[7];
+  wire [45:0] md_d01 = md_m[1] ? md_e1 : md_e0;
+  wire [45:0] md_d23 = md_m[3] ? md_e3 : md_e2;
+  wire [45:0] md_d45 = md_m[5] ? md_e5 : md_e4;
+  wire [45:0] md_d67 = md_m[7] ? md_e7 : md_e6;
+
+  wire        md_h03 = md_h01 || md_h23;
+  wire        md_h47 = md_h45 || md_h67;
+  wire [45:0] md_d03 = md_h23 ? md_d23 : md_d01;
+  wire [45:0] md_d47 = md_h67 ? md_d67 : md_d45;
+
+  wire        mdtlb_hit       = md_h03 || md_h47;
+  wire [45:0] md_best         = md_h47 ? md_d47 : md_d03;
+  wire        mdtlb_hit_super = mdtlb_hit ? md_best[45]    : 1'b0;
+  wire [19:0] mdtlb_hit_vpn   = mdtlb_hit ? md_best[44:25] : 20'd0;
+  wire [19:0] mdtlb_hit_ppn   = mdtlb_hit ? md_best[24:5]  : 20'd0;
+  wire [4:0]  mdtlb_hit_perm  = mdtlb_hit ? md_best[4:0]   : 5'd0;
 
   // PTE 译码辅助逻辑 (纯本地 FF + ptw_ack/ptw_rdata 驱动，零 CPU/ICache 外部路径!)
   wire        pte_v         = ptw_rdata[0];

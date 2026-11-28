@@ -179,13 +179,21 @@ module top_nexys4_ddr (
 
   // ---- 各时钟域复位同步 ----
   // SoC 主时钟 (clk_100m = 100 MHz): 等待 MMCM 锁定、MIG 脱离复位且 DDR2 校准完成后释放
+  // Round 6D: 2-FF ASYNC_REG 同步器后再加 1 级可复制缓冲 FF (max_fanout=256)，避免单 FF 驱动 4881 根异步复位线!
   wire soc_rst_raw = !CPU_RESETN || !mmcm_locked || ui_clk_sync_rst || !init_calib_complete;
   (* ASYNC_REG = "TRUE" *) reg [1:0] soc_rst_sync;
+  (* max_fanout = 256 *)   reg       soc_rst_buf;
   always @(posedge clk_100m or posedge soc_rst_raw) begin
-    if (soc_rst_raw) soc_rst_sync <= 2'b11;
-    else             soc_rst_sync <= {soc_rst_sync[0], 1'b0};
+    if (soc_rst_raw) begin
+      soc_rst_sync <= 2'b11;
+      soc_rst_buf  <= 1'b1;
+    end
+    else begin
+      soc_rst_sync <= {soc_rst_sync[0], 1'b0};
+      soc_rst_buf  <= soc_rst_sync[1];
+    end
   end
-  wire soc_rst = soc_rst_sync[1];
+  wire soc_rst = soc_rst_buf;
 
   // VGA 像素时钟域 (25 MHz) 复位
   wire vga_rst_raw = !CPU_RESETN || !mmcm_locked;

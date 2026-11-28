@@ -34,10 +34,13 @@ module csr_file #(
 
   input  wire        trap_req,
   input  wire [4:0]  trap_cause,
+  input  wire        trap_is_irq,
+  input  wire        trap_exc_deleg,
   input  wire [31:0] trap_pc,
   input  wire [31:0] trap_tval,
   output wire        trap_enter,
   output wire [31:0] trap_vector,
+  output wire [15:0] medeleg_o,
 
   input  wire        mret_req,
   output wire        mret_taken,
@@ -235,63 +238,73 @@ module csr_file #(
   wire [31:0] sie_val = mie_val & mideleg_ext;
 
   // --------------------------------------------------------------------------
-  // CSR 读出与并行存在性译码 (按高 4 位分段译码将 csr_exists 压至 3 级 LUT6 内)
+  // CSR 读出与并行存在性译码 (Round 6: 按高 4 位 4 路并行分库译码，将 rdata 从 5 级压缩至 3 级 LUT6)
   // --------------------------------------------------------------------------
+  wire [3:0] r_hi = raddr[11:8];
+  wire [7:0] r_lo = raddr[7:0];
+
+  reg [31:0] rdata_s, rdata_m, rdata_cnt;
+
   always @(*) begin
-    case (raddr)
-      CSR_SSTATUS       : rdata = sstatus_val;
-      CSR_SIE           : rdata = sie_val;
-      CSR_STVEC         : rdata = stvec;
-      CSR_SCOUNTEREN    : rdata = {29'b0, scounteren};
-      CSR_SENVCFG       : rdata = 32'd0;
-      CSR_SSCRATCH      : rdata = sscratch;
-      CSR_SEPC          : rdata = sepc;
-      CSR_SCAUSE        : rdata = scause;
-      CSR_STVAL         : rdata = stval;
-      CSR_SIP           : rdata = sip_val;
-      CSR_SATP          : rdata = satp;
-
-      CSR_MSTATUS       : rdata = mstatus_val;
-      CSR_MISA          : rdata = MISA_EFF;
-      CSR_MEDELEG       : rdata = {16'b0, medeleg};
-      CSR_MIDELEG       : rdata = {20'b0, mideleg};
-      CSR_MIE           : rdata = mie_val;
-      CSR_MTVEC         : rdata = mtvec;
-      CSR_MCOUNTEREN    : rdata = {29'b0, mcounteren};
-      CSR_MENVCFG       : rdata = 32'd0;
-      CSR_MSTATUSH      : rdata = 32'd0;
-      CSR_MENVCFGH      : rdata = 32'd0;
-      CSR_MCOUNTINHIBIT : rdata = {29'b0, inhibit_ir, 1'b0, inhibit_cy};
-      CSR_MSCRATCH      : rdata = mscratch;
-      CSR_MEPC          : rdata = mepc;
-      CSR_MCAUSE        : rdata = mcause;
-      CSR_MTVAL         : rdata = mtval;
-      CSR_MIP           : rdata = mip_val;
-
-      CSR_MCYCLE        : rdata = mcycle_cnt[31:0];
-      CSR_MCYCLEH       : rdata = mcycle_cnt[63:32];
-      CSR_MINSTRET      : rdata = minstret_cnt[31:0];
-      CSR_MINSTRETH     : rdata = minstret_cnt[63:32];
-
-      CSR_CYCLE         : rdata = mcycle_cnt[31:0];
-      CSR_CYCLEH        : rdata = mcycle_cnt[63:32];
-      CSR_TIME          : rdata = mtime_i[31:0];
-      CSR_TIMEH         : rdata = mtime_i[63:32];
-      CSR_INSTRET       : rdata = minstret_cnt[31:0];
-      CSR_INSTRETH      : rdata = minstret_cnt[63:32];
-
-      CSR_MVENDORID     : rdata = 32'd0;
-      CSR_MARCHID       : rdata = 32'd0;
-      CSR_MIMPID        : rdata = 32'h0001_0000;
-      CSR_MHARTID       : rdata = 32'd0;
-      CSR_MCONFIGPTR    : rdata = 32'd0;
-
-      default           : rdata = 32'd0;
+    case (r_lo)
+      8'h00:   rdata_s = sstatus_val;
+      8'h04:   rdata_s = sie_val;
+      8'h05:   rdata_s = stvec;
+      8'h06:   rdata_s = {29'b0, scounteren};
+      8'h40:   rdata_s = sscratch;
+      8'h41:   rdata_s = sepc;
+      8'h42:   rdata_s = scause;
+      8'h43:   rdata_s = stval;
+      8'h44:   rdata_s = sip_val;
+      8'h80:   rdata_s = satp;
+      default: rdata_s = 32'd0;
     endcase
   end
 
-  wire [3:0] r_hi = raddr[11:8];
-  wire [7:0] r_lo = raddr[7:0];
+  always @(*) begin
+    case (r_lo)
+      8'h00:   rdata_m = mstatus_val;
+      8'h01:   rdata_m = MISA_EFF;
+      8'h02:   rdata_m = {16'b0, medeleg};
+      8'h03:   rdata_m = {20'b0, mideleg};
+      8'h04:   rdata_m = mie_val;
+      8'h05:   rdata_m = mtvec;
+      8'h06:   rdata_m = {29'b0, mcounteren};
+      8'h20:   rdata_m = {29'b0, inhibit_ir, 1'b0, inhibit_cy};
+      8'h40:   rdata_m = mscratch;
+      8'h41:   rdata_m = mepc;
+      8'h42:   rdata_m = mcause;
+      8'h43:   rdata_m = mtval;
+      8'h44:   rdata_m = mip_val;
+      default: rdata_m = 32'd0;
+    endcase
+  end
+
+  always @(*) begin
+    rdata_cnt = 32'd0;
+    if (r_lo[6:2] == 5'd0) begin
+      case ({r_hi[0], r_lo[7], r_lo[1:0]})
+        4'b1_0_00, 4'b0_0_00: rdata_cnt = mcycle_cnt[31:0];
+        4'b1_1_00, 4'b0_1_00: rdata_cnt = mcycle_cnt[63:32];
+        4'b0_0_01:            rdata_cnt = mtime_i[31:0];
+        4'b0_1_01:            rdata_cnt = mtime_i[63:32];
+        4'b1_0_10, 4'b0_0_10: rdata_cnt = minstret_cnt[31:0];
+        4'b1_1_10, 4'b0_1_10: rdata_cnt = minstret_cnt[63:32];
+        default:              rdata_cnt = 32'd0;
+      endcase
+    end
+  end
+
+  always @(*) begin
+    case (r_hi)
+      4'h1:    rdata = rdata_s;
+      4'h3:    rdata = rdata_m;
+      4'hB,
+      4'hC:    rdata = rdata_cnt;
+      4'hF:    rdata = (r_lo == 8'h13) ? 32'h0001_0000 : 32'd0;
+      default: rdata = 32'd0;
+    endcase
+  end
   wire exists_s = su_en && (r_hi == 4'h1) && (
       (r_lo == 8'h00) || (r_lo == 8'h04) || (r_lo == 8'h05) || (r_lo == 8'h06) ||
       (r_lo == 8'h0A) || (r_lo == 8'h40) || (r_lo == 8'h41) || (r_lo == 8'h42) ||
@@ -375,22 +388,24 @@ module csr_file #(
                    :              {1'b1, `IRQ_STIP};
 
   // --------------------------------------------------------------------------
-  // 陷阱委托与向量化入口计算 (预计算 irq 委托与向量，避开 trap_cause[3:0] 关键路径)
+  // 陷阱委托与向量化入口计算 (Round 6B: 并行预译码同步异常委托 + 限扇出，剪断 5 级串行 LUT6!)
   // --------------------------------------------------------------------------
+  assign medeleg_o = su_en ? medeleg : 16'd0;
+
   wire irq_to_m = take_mei_m || take_msi_m || take_mti_m ||
                   take_sei_m || take_ssi_m || take_sti_m;
   wire irq_to_s = !irq_to_m && (take_sei_s || take_ssi_s || take_sti_s);
 
-  wire trap_deleg = su_en && (priv_eff != `PRIV_M) &&
-                    (trap_cause[4] ? irq_to_s : medeleg[trap_cause[3:0]]);
+  (* max_fanout = 16 *) wire trap_deleg =
+      su_en && (priv_eff != `PRIV_M) && (trap_is_irq ? irq_to_s : trap_exc_deleg);
 
   wire [31:0] mtvec_base = {mtvec[31:2], 2'b00};
   wire [31:0] m_irq_vec  = mtvec_base + {26'b0, irq_cause[3:0], 2'b00};
-  wire [31:0] m_trap_vec = (trap_cause[4] && (mtvec[1:0] == 2'b01)) ? m_irq_vec : mtvec_base;
+  wire [31:0] m_trap_vec = (trap_is_irq && (mtvec[1:0] == 2'b01)) ? m_irq_vec : mtvec_base;
 
   wire [31:0] stvec_base = {stvec[31:2], 2'b00};
   wire [31:0] s_irq_vec  = stvec_base + {26'b0, irq_cause[3:0], 2'b00};
-  wire [31:0] s_trap_vec = (trap_cause[4] && (stvec[1:0] == 2'b01)) ? s_irq_vec : stvec_base;
+  wire [31:0] s_trap_vec = (trap_is_irq && (stvec[1:0] == 2'b01)) ? s_irq_vec : stvec_base;
 
   assign trap_enter  = trap_req;
   assign trap_vector = trap_deleg ? s_trap_vec : m_trap_vec;
@@ -405,6 +420,9 @@ module csr_file #(
   // --------------------------------------------------------------------------
   wire [63:0] mcycle_next   = inhibit_cy ? mcycle_cnt   : (mcycle_cnt + 64'd1);
   wire [63:0] minstret_next = (!inhibit_ir && instret_inc) ? (minstret_cnt + 64'd1) : minstret_cnt;
+  // Round 6: 限制 CSR 写使能总扇出 (原 fo=138)，避免布线跨越整个切片区
+  (* max_fanout = 24 *) wire we_active = we && !trap_req && !mret_req && !(sret_req && su_en);
+  (* max_fanout = 24 *) wire [11:0] waddr_eff = waddr;
 
   always @(posedge clk or posedge rst) begin
     if (rst) begin
@@ -495,8 +513,8 @@ module csr_file #(
         st_spp       <= 1'b0;
         st_mprv      <= 1'b0;
       end
-      else if (we) begin
-        case (waddr)
+      else if (we_active) begin
+        case (waddr_eff)
           CSR_MSTATUS : begin
             st_mie  <= wdata[MSTATUS_MIE];
             st_mpie <= wdata[MSTATUS_MPIE];
@@ -570,7 +588,7 @@ module csr_file #(
           CSR_SEPC          : if (su_en) sepc     <= {wdata[31:2], 2'b00};
           CSR_SCAUSE        : if (su_en) scause   <= wdata;
           CSR_STVAL         : if (su_en) stval    <= wdata;
-          CSR_SATP          : if (su_en) begin
+          CSR_SATP          : if (su_en && !((priv_eff == `PRIV_S) && st_tvm)) begin
             satp         <= {wdata[31], 9'd0, wdata[21:0]};
             i_xlate_en_r <= wdata[31] && (priv_eff != `PRIV_M);
           end

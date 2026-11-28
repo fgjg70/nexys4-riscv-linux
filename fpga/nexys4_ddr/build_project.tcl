@@ -75,8 +75,10 @@ if {$rom_sel eq "linux"} {
 if {[file exists $rom_hex]} {
   add_files -norecurse $rom_hex
   set_property file_type {Memory Initialization Files} [get_files $rom_hex]
-  set_property verilog_define [list "ROM_INIT_FILE=\"$rom_hex\""] [current_fileset]
-  puts "=== BootROM Init Image Attached ($rom_sel): $rom_hex ==="
+  set_property verilog_define [list "ROM_INIT_FILE=\"$rom_hex\"" "DIV_RADIX4"] [current_fileset]
+  puts "=== BootROM Init Image Attached ($rom_sel) + DIV_RADIX4 Enabled: $rom_hex ==="
+} else {
+  set_property verilog_define [list "DIV_RADIX4"] [current_fileset]
 }
 
 # 约束文件

@@ -109,7 +109,7 @@ module rv32_soc #(
 );
 
   // CPU <-> I-Cache
-  wire        ibus_req, ibus_kill, ibus_valid, ibus_fault, ibus_page_fault;
+  wire        ibus_req, ibus_kill, ibus_hold, ibus_valid, ibus_fault, ibus_page_fault;
   wire [31:0] ibus_addr, ibus_rdata;
 
   // CPU <-> D-Cache
@@ -203,6 +203,7 @@ module rv32_soc #(
     .ibus_req        (ibus_req),
     .ibus_addr       (ibus_addr),
     .ibus_kill       (ibus_kill),
+    .ibus_hold       (ibus_hold),
     .ibus_rdata      (ibus_rdata),
     .ibus_valid      (ibus_valid),
     .ibus_fault      (ibus_fault),
@@ -317,6 +318,7 @@ module rv32_soc #(
     .ibus_req        (ibus_req),
     .ibus_addr       (ibus_addr),
     .ibus_kill       (ibus_kill),
+    .ibus_hold       (ibus_hold),
     .ibus_rdata      (ibus_rdata),
     .ibus_valid      (ibus_valid),
     .ibus_fault      (ibus_fault),

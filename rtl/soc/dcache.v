@@ -267,12 +267,13 @@ module dcache #(
   wire [L0_TAG_W-1:0] l0_wtag  = q_addr[31:L0_BITS+2];
   wire [31:0]         l0_rdata = l0_data[l0_ridx];
   wire                l0_st_haz = store_hit && (l0_ridx == l0_widx);
+  // Round 6B: 将迟到的 (!d_xlate_en || l0_utlb_ok) 移出 l0_ctrl_ok 直入末级 l0_rd_hit，
+  // 砍掉 3 级串联 LUT6 (~1.4 ns)，让 l0_ctrl_ok / l0_tag_eq / l0_utlb_ok 三路并行收敛!
   (* keep = "true" *) wire l0_ctrl_ok = (state == S_IDLE) && !dbus_stall_r && !cpu_dtlb_pend &&
                                         !q_is_ptw && !fencei_req && !sfence_req &&
-                                        dbus_l0_en && !l0_st_haz && l0_valid[l0_ridx] &&
-                                        (!d_xlate_en || l0_utlb_ok);
+                                        dbus_l0_en && !l0_st_haz && l0_valid[l0_ridx];
   (* keep = "true" *) wire l0_tag_eq  = (l0_tag[l0_ridx] == l0_rtag);
-  wire                l0_rd_hit = l0_ctrl_ok && l0_tag_eq;
+  wire                l0_rd_hit = l0_ctrl_ok && l0_tag_eq && (!d_xlate_en || l0_utlb_ok);
 
   assign dbus_fast_hit   = l0_rd_hit;
   assign dbus_fast_rdata = l0_rdata;

@@ -28,6 +28,7 @@ module rv32_cpu #(
   output wire        ibus_req,
   output wire [31:0] ibus_addr,
   output wire        ibus_kill,
+  output wire        ibus_hold,
   input  wire [31:0] ibus_rdata,
   input  wire        ibus_valid,
   input  wire        ibus_fault,
@@ -208,12 +209,13 @@ module rv32_cpu #(
   wire [4:0]         mem_wb_rd;
   (* max_fanout = 16 *) wire [1:0] mem_wb_wb_src = mem_wb_ctrl[`CTRL_WB_SRC];
   wire               wb_is_mem;
+  wire               wb_is_load;
   wire               wb_fault;
   wire [3:0]         wb_fault_cause;
   wire               mem_fault;
   wire [3:0]         mem_fault_cause;
   wire [31:0]        mem_fault_tval;
-  wire               any_bus_fault = wb_fault || mem_fault;
+  (* max_fanout = 24 *) wire any_bus_fault = wb_fault || mem_fault;
 
   // WB
   reg  [31:0] wb_data;
@@ -273,8 +275,14 @@ module rv32_cpu #(
   assign ibus_req  = !rst;
 `ifdef IMEM_COMB_READ
   assign ibus_addr = pc;
+  assign ibus_hold = 1'b0;
 `else
-  assign ibus_addr = pc_next;
+  // Round 6D: ibus_addr 彻底脱离 stall_pc_fast/load_use/if_instr/hazard_unit 11 级链!
+  // 停顿期间 (ibus_valid=1 且 stall_pc_fast && !pc_flush) 由 ibus_hold 冻结 I-Cache 已读出的
+  // data_q/tag_q/miss_word_r，彻底斩断 tag1_q -> if_instr -> hazard -> ibus_addr -> RAMD64E 环路!
+  wire ibus_use_pc = (!boot_done || !ibus_valid) && !pc_flush;
+  assign ibus_addr = ibus_use_pc ? pc : pc_adv;
+  assign ibus_hold = stall_pc_fast && !pc_flush;
 `endif
   assign ibus_kill = pc_flush;
 
@@ -285,8 +293,10 @@ module rv32_cpu #(
   // ==========================================================================
   assign btb_flush_all = fencei_taken || sfence_taken || satp_we_taken;
 
+  // Round 6C: bht_pred_en = rst || !pc_hold_sel；当 !rst && pred_en==1 时 pc_hold_sel 恒为 0，
+  // 因此 pc_next 恒等于 pc_adv！直喂 pc_adv 彻底切断 icache -> hazard -> pc_hold_sel -> BHT RAMB18E1/ADDR 11 级链!
   wire        bht_pred_en      = rst || !pc_hold_sel;
-  wire [31:0] bht_pred_pc_next = rst ? RESET_PC : pc_next;
+  wire [31:0] bht_pred_pc_next = rst ? RESET_PC : pc_adv;
 
   btb #(
     .IDX_BITS (BTB_IDX_BITS),
@@ -409,7 +419,7 @@ module rv32_cpu #(
     .clk            (clk),
     .rst            (rst),
     .flush          (id_ex_flush),
-    .stall          (pipe_stall),
+    .stall          (hold_mem),
     .bubble         (id_ex_bubble),
     .valid_in       (id_en),
     .if_fault_in    (if_fault),
@@ -591,12 +601,16 @@ module rv32_cpu #(
                     : (id_ex_ctrl[`CTRL_CSR_CMD] == 2'b10) ? (csr_rdata |  csr_src)
                     :                                        (csr_rdata & ~csr_src);
   // 规范 §2.8: CSRRW/I 恒写; CSRRS/C 仅在 rs1_idx!=0 (或 uimm!=0) 时构成写意图
-  // 时序优化: CSR/MRET/SRET/异常指令绝不与 ex_busy_all (md_busy/wfi/fencei/sfence) 同时存在，
-  // 改用 !lsu_stall 替代 !hold_mem，彻底剪断 md_held_reg -> u_muldiv -> hold_mem -> trap_redir 路径!
+  // Round 6 时序剪枝:
+  //   1) ex_csr_addr 限扇出 (原 fo=114 -> 24) 缩短 csr_rdata 与写译码布线;
+  //   2) csr_we 直接由 1 级特权级比对 csr_priv_ok 门控，彻底绕开 5 级 csr_exists/csr_cnt_bad/csr_illegal 树!
+  //      (只读/计数器/不存在 CSR 均不落入 csr_file 写 case; satp.TVM 在 csr_file 就地门控; is_csr==1 时 exc_req 恒 0)
+  (* max_fanout = 24 *) wire [11:0] ex_csr_addr = id_ex_ctrl[`CTRL_CSR_ADDR];
+  wire csr_priv_ok  = !su_en || (priv_o >= ex_csr_addr[9:8]);
   assign csr_wr_req = (id_ex_ctrl[`CTRL_CSR_CMD] == 2'b01) ||
                       (id_ex_ctrl[`CTRL_CSR_SRC_IMM] ? (id_ex_ctrl[`CTRL_CSR_UIMM] != 5'd0)
                                                      : (id_ex_rs1 != 5'd0));
-  assign csr_we     = is_csr && !lsu_stall && !exc_req && !csr_illegal && !any_bus_fault && !redir_kill && csr_wr_req;
+  assign csr_we     = is_csr && !lsu_stall && !any_bus_fault && csr_wr_req && csr_priv_ok;
 
   // 特权指令合法性校验 (Priv Spec v1.12 §3.1.6.5 / §3.3.2 / §3.3.3 / §4.2.1)
   wire is_mret_op     = (id_ex_ctrl[`CTRL_SYS_OP] == `SYS_MRET);
@@ -630,7 +644,7 @@ module rv32_cpu #(
   assign sfence_taken = is_sfence && sfence_done && !lsu_stall;
 
   // 写 satp 后串行化流水线并重定向至 PC+4；satp_we_taken 仅校验特权级/TVM (不经 csr_exists 链)
-  wire satp_addr_hit   = (id_ex_ctrl[`CTRL_CSR_ADDR] == 12'h180);
+  wire satp_addr_hit   = (ex_csr_addr == 12'h180);
   wire satp_priv_ok    = (priv_o == `PRIV_M) || ((priv_o == `PRIV_S) && !mstatus_tvm);
   assign satp_we_taken = su_en && is_csr && csr_wr_req && satp_addr_hit && satp_priv_ok &&
                          !lsu_stall && !any_bus_fault && !redir_kill;
@@ -643,18 +657,15 @@ module rv32_cpu #(
   // WB 段与 MEM 多拍阶段总线访存/缺页故障 (最老指令优先: wb_fault > mem_fault > exc_req > irq_take)
   // 接口契约: dcache/mmu 仅在响应拍 (dbus_stall=0) 才置高 dbus_fault / dbus_page_fault
   wire any_dbus_err      = dbus_fault || dbus_page_fault;
-  wire wb_fault_is_load  = mem_wb_ctrl[`CTRL_MEM_READ] ||
-                           (mem_wb_ctrl[`CTRL_AMO_EN] && (mem_wb_ctrl[`CTRL_AMO_OP] == `AMO_LR));
   wire mem_fault_is_load = ex_mem_ctrl[`CTRL_MEM_READ] ||
                            (ex_mem_ctrl[`CTRL_AMO_EN] && (ex_mem_ctrl[`CTRL_AMO_OP] == `AMO_LR));
 
-  assign wb_is_mem       = mem_wb_valid &&
-                           (mem_wb_ctrl[`CTRL_MEM_READ] || mem_wb_ctrl[`CTRL_MEM_WRITE] || mem_wb_ctrl[`CTRL_AMO_EN]);
+  // Round 6B: wb_is_mem / wb_is_load 已在 mem_wb_reg 预寄存为纯 FF，wb_fault 缩至单级 LUT!
   assign mem_fault       = any_dbus_err && lsu_mem_resp && ex_mem_valid;
   assign wb_fault        = any_dbus_err && !lsu_mem_resp && wb_is_mem;
   assign wb_fault_cause  = dbus_page_fault
-                           ? (wb_fault_is_load  ? `CAUSE_LOAD_PAGE   : `CAUSE_STORE_PAGE)
-                           : (wb_fault_is_load  ? `CAUSE_LOAD_ACCESS : `CAUSE_STORE_ACCESS);
+                           ? (wb_is_load        ? `CAUSE_LOAD_PAGE   : `CAUSE_STORE_PAGE)
+                           : (wb_is_load        ? `CAUSE_LOAD_ACCESS : `CAUSE_STORE_ACCESS);
   assign mem_fault_cause = dbus_page_fault
                            ? (mem_fault_is_load ? `CAUSE_LOAD_PAGE   : `CAUSE_STORE_PAGE)
                            : (mem_fault_is_load ? `CAUSE_LOAD_ACCESS : `CAUSE_STORE_ACCESS);
@@ -713,26 +724,50 @@ module rv32_cpu #(
                     : (id_ex_if_pf || id_ex_if_fault)? id_ex_pc
                     :                                  32'd0;
 
+  wire [15:0] csr_medeleg;
+
+  // Round 6B: 4 路异常委托与原因码完全并行预译码，彻底斩断
+  // any_bus_fault -> trap_cause[3:0] -> medeleg[16:1] -> trap_deleg -> pc_next -> BHT/ICache 关键路径!
+  wire deleg_wb   = dbus_page_fault ? (wb_is_load        ? csr_medeleg[13] : csr_medeleg[15])
+                                    : (wb_is_load        ? csr_medeleg[5]  : csr_medeleg[7]);
+  wire deleg_mem  = dbus_page_fault ? (mem_fault_is_load ? csr_medeleg[13] : csr_medeleg[15])
+                                    : (mem_fault_is_load ? csr_medeleg[5]  : csr_medeleg[7]);
+  wire deleg_pend = csr_medeleg[ex_pend_cause_r];
+  wire deleg_ecall = (priv_o == `PRIV_S) ? csr_medeleg[9] :
+                     (priv_o == `PRIV_U) ? csr_medeleg[8] : 1'b0;
+  wire deleg_exc  = id_ex_if_pf                                ? csr_medeleg[12]
+                  : id_ex_if_fault                             ? csr_medeleg[1]
+                  : (id_ex_ctrl[`CTRL_SYS_OP] == `SYS_ECALL)   ? deleg_ecall
+                  :                                              csr_medeleg[3];
+  wire trap_exc_deleg = wb_fault       ? deleg_wb
+                      : mem_fault      ? deleg_mem
+                      : ex_pend_trap_r ? deleg_pend
+                      :                  deleg_exc;
+  wire trap_is_irq    = !(wb_fault || mem_fault || ex_pend_trap_r || exc_req);
+
   csr_file #(
     .ENABLE_SU   (ENABLE_SU),
     .MTVEC_RESET (MTVEC_RESET)
   ) u_csr (
-    .clk          (clk),
-    .rst          (rst),
-    .csr_op_en    (is_csr),
-    .csr_wr_req   (csr_wr_req),
-    .raddr        (id_ex_ctrl[`CTRL_CSR_ADDR]),
-    .rdata        (csr_rdata),
-    .csr_illegal  (csr_illegal),
-    .we           (csr_we),
-    .waddr        (id_ex_ctrl[`CTRL_CSR_ADDR]),
-    .wdata        (csr_wdata),
-    .trap_req     (trap_req),
-    .trap_cause   (trap_cause),
-    .trap_pc      (trap_pc_sel),
-    .trap_tval    (trap_tval),
-    .trap_enter   (trap_enter),
-    .trap_vector  (trap_vector),
+    .clk            (clk),
+    .rst            (rst),
+    .csr_op_en      (is_csr),
+    .csr_wr_req     (csr_wr_req),
+    .raddr          (ex_csr_addr),
+    .rdata          (csr_rdata),
+    .csr_illegal    (csr_illegal),
+    .we             (csr_we),
+    .waddr          (ex_csr_addr),
+    .wdata          (csr_wdata),
+    .trap_req       (trap_req),
+    .trap_cause     (trap_cause),
+    .trap_is_irq    (trap_is_irq),
+    .trap_exc_deleg (trap_exc_deleg),
+    .trap_pc        (trap_pc_sel),
+    .trap_tval      (trap_tval),
+    .trap_enter     (trap_enter),
+    .trap_vector    (trap_vector),
+    .medeleg_o      (csr_medeleg),
     .mret_req     (mret_req_int),
     .mret_taken   (mret_taken),
     .mret_pc      (mret_pc),
@@ -842,7 +877,7 @@ module rv32_cpu #(
   hazard_unit u_hazard (
     .id_ex_mem_read   ((id_ex_ctrl[`CTRL_MEM_READ] || id_ex_ctrl[`CTRL_AMO_EN]) && !redir_kill),
     .id_ex_reg_write  (id_ex_ctrl[`CTRL_REG_WRITE] && !redir_kill),
-    .id_ex_rd         (redir_kill ? 5'd0 : id_ex_rd),
+    .id_ex_rd         (id_ex_rd),
     .ex_mem_reg_write (ex_mem_ctrl[`CTRL_REG_WRITE]),
     .ex_mem_mem_read  (ex_mem_ctrl[`CTRL_MEM_READ] || ex_mem_ctrl[`CTRL_AMO_EN]),
     .mem_fast_load    (mem_fast_load),
@@ -872,7 +907,7 @@ module rv32_cpu #(
       id_ex_fwd_b <= `FWD_REG;
       id_ex_jr_p  <= 32'd0;
     end
-    else if (!pipe_stall) begin
+    else if (!hold_mem) begin
       id_ex_fwd_a <= fwd_a_pre;
       id_ex_fwd_b <= fwd_b_pre;
       id_ex_jr_p  <= id_jr_p;
@@ -1016,6 +1051,8 @@ module rv32_cpu #(
     .fast_load_in (mem_fast_load),
     .pc_plus4_in  (ex_mem_pc_plus4),
     .rd_addr_in   (ex_mem_rd),
+    .is_mem_in    (ex_mem_is_mem),
+    .is_load_in   (mem_fault_is_load),
     .valid        (mem_wb_valid),
     .pc           (mem_wb_pc),
     .ctrl         (mem_wb_ctrl),
@@ -1023,7 +1060,9 @@ module rv32_cpu #(
     .load_data    (mem_wb_load_data),
     .fast_load    (mem_wb_fast_load),
     .pc_plus4     (mem_wb_pc_plus4),
-    .rd_addr      (mem_wb_rd)
+    .rd_addr      (mem_wb_rd),
+    .is_mem       (wb_is_mem),
+    .is_load      (wb_is_load)
   );
 
   always @(*) begin

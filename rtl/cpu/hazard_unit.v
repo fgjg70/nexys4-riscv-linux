@@ -39,11 +39,12 @@ module hazard_unit (
   //   - 默认 BRAM L1D 路径: 2 拍气泡 (load_use_ex + load_use_mem);
   //   - Round 3 L0D 0 拍快路径命中 (mem_fast_load=1): MEM 拍即完成字节提取并锁存进
   //     mem_wb_load_data FF，WB 拍直通前递给 EX -> 距离 1 仅 1 拍气泡，距离 2 零气泡!
-  wire load_use_ex_raw  = id_ex_mem_read && (id_ex_rd != 5'd0) &&
-                          ((id_ex_rd == if_id_rs1) || (id_ex_rd == if_id_rs2));
-  wire load_use_mem_cmp = ex_mem_mem_read && ex_mem_reg_write &&
-                          (ex_mem_rd != 5'd0) &&
-                          ((ex_mem_rd == if_id_rs1) || (ex_mem_rd == if_id_rs2));
+  wire ex_ld_vld        = id_ex_mem_read && (id_ex_rd != 5'd0);
+  wire load_use_ex_raw  = (ex_ld_vld && (id_ex_rd == if_id_rs1)) ||
+                          (ex_ld_vld && (id_ex_rd == if_id_rs2));
+  wire mem_ld_vld       = ex_mem_mem_read && ex_mem_reg_write && (ex_mem_rd != 5'd0);
+  wire load_use_mem_cmp = (mem_ld_vld && (ex_mem_rd == if_id_rs1)) ||
+                          (mem_ld_vld && (ex_mem_rd == if_id_rs2));
   wire load_use_ex      = id_valid && load_use_ex_raw;
   wire load_use_mem_hit = id_valid && load_use_mem_cmp;
   wire load_use         = load_use_ex || (load_use_mem_hit && !mem_fast_load);
@@ -58,7 +59,8 @@ module hazard_unit (
   assign stall_pc_fast = load_use_ex_raw || (load_use_mem_cmp && !mem_fast_load) ||
                          id_sys_stall_raw || lsu_stall || ex_busy;
   assign pipe_stall    = load_use || id_sys_stall || lsu_stall || ex_busy;
-  assign id_ex_bubble  = id_stall && !(lsu_stall || ex_busy);
+  // Round 6: id_ex_reg 已在 !hold_mem 分支内评估 bubble，直接输出 id_stall 省 1 级 LUT
+  assign id_ex_bubble  = id_stall;
   assign hold_mem     = lsu_stall || ex_busy;
   assign redirect     = redirect_raw && !(lsu_stall || ex_busy || load_use_ex);
 

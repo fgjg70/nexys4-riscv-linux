@@ -29,6 +29,7 @@ module icache #(
   input  wire        ibus_req,
   input  wire [31:0] ibus_addr,
   input  wire        ibus_kill,
+  input  wire        ibus_hold,
   output reg  [31:0] ibus_rdata,
   output reg         ibus_valid,
   output reg         ibus_fault,
@@ -147,9 +148,9 @@ module icache #(
   wire        q_cacheable    = is_cacheable({q_ptag, req_pc_q[11:0]});
 
   wire do_lookup = !flush_all && (
-      ((state == S_RUN) && (!req_valid_q || q_hit || ibus_kill)) ||
-      (state == S_RESP_OK) ||
-      (state == S_RESP_ERR) ||
+      ((state == S_RUN) && (!req_valid_q || ibus_kill || (q_hit && !ibus_hold))) ||
+      ((state == S_RESP_OK)  && (ibus_kill || !ibus_hold)) ||
+      ((state == S_RESP_ERR) && (ibus_kill || !ibus_hold)) ||
       (state == S_RELOOKUP));
 
   wire       data_we    = (state == S_REFILL) && mem_ack && !flush_all && !flush_pend;
@@ -298,11 +299,13 @@ module icache #(
             state       <= S_FLUSH;
           end
           else if (!req_valid_q || q_hit || ibus_kill) begin
-            if (q_hit && !ibus_kill) begin
-              lru_arr[q_idx] <= q_hit0 ? 1'b1 : 1'b0;
+            if (!req_valid_q || ibus_kill || !ibus_hold) begin
+              if (q_hit && !ibus_kill) begin
+                lru_arr[q_idx] <= q_hit0 ? 1'b1 : 1'b0;
+              end
+              req_valid_q <= ibus_req;
+              req_pc_q    <= ibus_addr;
             end
-            req_valid_q <= ibus_req;
-            req_pc_q    <= ibus_addr;
           end
           else if (i_xlate_en && i_utlb_hit && !i_utlb_perm_ok) begin
             // 微型 ITLB 命中但权限不符 -> 立即返回指令缺页异常 (Cause 12)
@@ -445,7 +448,7 @@ module icache #(
             flush_pend  <= 1'b0;
             state       <= S_FLUSH;
           end
-          else begin
+          else if (ibus_kill || !ibus_hold) begin
             state       <= S_RUN;
             req_valid_q <= ibus_req;
             req_pc_q    <= ibus_addr;
@@ -459,7 +462,7 @@ module icache #(
             flush_pend  <= 1'b0;
             state       <= S_FLUSH;
           end
-          else begin
+          else if (ibus_kill || !ibus_hold) begin
             state       <= S_RUN;
             req_valid_q <= ibus_req;
             req_pc_q    <= ibus_addr;

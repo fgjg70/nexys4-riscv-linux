@@ -38,8 +38,9 @@ module core (
   input  wire        irq_timer
 );
 
-  wire        ibus_req, ibus_kill;
+  wire        ibus_req, ibus_kill, ibus_hold;
   wire [31:0] ibus_addr, imem_rdata;
+  wire [31:0] imem_addr = ibus_hold ? dbg_pc : ibus_addr;
   wire        dbus_re, dbus_we;
   wire [31:0] dbus_addr, dbus_wdata;
   wire [3:0]  dbus_wstrb;
@@ -83,6 +84,7 @@ module core (
     .ibus_req        (ibus_req),
     .ibus_addr       (ibus_addr),
     .ibus_kill       (ibus_kill),
+    .ibus_hold       (ibus_hold),
     .ibus_rdata      (imem_rdata),
     .ibus_valid      (1'b1),
     .ibus_fault      (1'b0),
@@ -134,7 +136,7 @@ module core (
 
   imem #(.BASE(`IMEM_BASE), .BYTES(`IMEM_BYTES)) u_imem (
     .clk   (clk),
-    .addr  (ibus_addr),
+    .addr  (imem_addr),
     .rdata (imem_rdata)
   );
 

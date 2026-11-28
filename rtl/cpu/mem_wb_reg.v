@@ -20,6 +20,8 @@ module mem_wb_reg (
   input  wire               fast_load_in,
   input  wire [31:0]        pc_plus4_in,
   input  wire [4:0]         rd_addr_in,
+  input  wire               is_mem_in,
+  input  wire               is_load_in,
 
   output reg                valid,
   output reg  [31:0]        pc,
@@ -28,7 +30,9 @@ module mem_wb_reg (
   output reg  [31:0]        load_data,
   output reg                fast_load,
   output reg  [31:0]        pc_plus4,
-  output reg  [4:0]         rd_addr
+  output reg  [4:0]         rd_addr,
+  output reg                is_mem,
+  output reg                is_load
 );
 
   always @(posedge clk or posedge rst) begin
@@ -41,6 +45,8 @@ module mem_wb_reg (
       fast_load <= 1'b0;
       pc_plus4  <= 32'd0;
       rd_addr   <= 5'd0;
+      is_mem    <= 1'b0;
+      is_load   <= 1'b0;
     end
     else if (flush) begin
       valid     <= 1'b0;
@@ -51,6 +57,8 @@ module mem_wb_reg (
       fast_load <= 1'b0;
       pc_plus4  <= 32'd0;
       rd_addr   <= 5'd0;
+      is_mem    <= 1'b0;
+      is_load   <= 1'b0;
     end
     else if (!stall) begin
       valid     <= valid_in;
@@ -61,6 +69,8 @@ module mem_wb_reg (
       fast_load <= fast_load_in;
       pc_plus4  <= pc_plus4_in;
       rd_addr   <= rd_addr_in;
+      is_mem    <= is_mem_in;
+      is_load   <= is_load_in;
     end
   end
 

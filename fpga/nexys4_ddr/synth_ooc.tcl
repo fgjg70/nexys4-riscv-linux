@@ -52,7 +52,7 @@ foreach f $rtl_files {
   read_verilog $f
 }
 
-synth_design -top rv32_soc -part $part -mode out_of_context -include_dirs $inc_dir
+synth_design -top rv32_soc -part $part -mode out_of_context -include_dirs $inc_dir -verilog_define DIV_RADIX4
 
 create_clock -name sys_clk  -period 10.000 [get_ports clk]
 create_clock -name vga_clk  -period 40.000 [get_ports vga_clk]

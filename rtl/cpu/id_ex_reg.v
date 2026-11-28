@@ -48,7 +48,8 @@ module id_ex_reg (
   output reg  [1:0]          pred_ctr
 );
 
-  // 控制段 (受 flush || bubble 清零为合法 NOP，扇出仅 ~64 位)
+  // 控制段 (Round 6: 拆出 flush 与 !stall，CE 仅取决于 flush || !hold_mem，
+  // 彻底斩断 icache -> if_instr -> hazard_unit -> load_use -> pipe_stall -> CE 10 级关键路径!)
   always @(posedge clk or posedge rst) begin
     if (rst) begin
       ctrl       <= `CTRL_NOP;
@@ -58,7 +59,7 @@ module id_ex_reg (
       rd_addr    <= 5'd0;
       pred_taken <= 1'b0;
     end
-    else if (flush || bubble) begin
+    else if (flush) begin
       ctrl       <= `CTRL_NOP;
       valid      <= 1'b0;
       if_fault   <= 1'b0;
@@ -67,17 +68,27 @@ module id_ex_reg (
       pred_taken <= 1'b0;
     end
     else if (!stall) begin
-      ctrl       <= ctrl_in;
-      valid      <= valid_in;
-      if_fault   <= if_fault_in;
-      if_pf      <= if_pf_in;
-      rd_addr    <= rd_addr_in;
-      pred_taken <= pred_taken_in;
+      if (bubble) begin
+        ctrl       <= `CTRL_NOP;
+        valid      <= 1'b0;
+        if_fault   <= 1'b0;
+        if_pf      <= 1'b0;
+        rd_addr    <= 5'd0;
+        pred_taken <= 1'b0;
+      end
+      else begin
+        ctrl       <= ctrl_in;
+        valid      <= valid_in;
+        if_fault   <= if_fault_in;
+        if_pf      <= if_pf_in;
+        rd_addr    <= rd_addr_in;
+        pred_taken <= pred_taken_in;
+      end
     end
   end
 
-  // 数据通路段 (仅受 !stall 门控，气泡期间 ctrl=CTRL_NOP/valid=0 不消费这些数据，
-  // 节省 ~220 LUT 并通过 max_fanout 拆分 272-bit CE 扇出，压缩 CE 布线延迟 ~0.4ns)
+  // 数据通路段 (仅受 !hold_mem 门控，气泡期间 ctrl=CTRL_NOP/valid=0 不消费这些数据，
+  // 节省 ~220 LUT 并彻底脱离 load_use/pipe_stall 路径，max_fanout=64 压缩 CE 布线延迟)
   (* max_fanout = 64 *) wire dp_en = !stall;
   always @(posedge clk or posedge rst) begin
     if (rst) begin
