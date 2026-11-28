@@ -664,7 +664,7 @@ module rv32_cpu #(
   wire ex_illegal   = id_ex_ctrl[`CTRL_ILLEGAL] || csr_illegal || priv_illegal;
 
   reg        ex_pend_trap_r;
-  reg        ex_pend_is_ill_r;
+  reg [3:0]  ex_pend_cause_r;
   reg [31:0] ex_pend_pc_r;
   reg [31:0] ex_pend_tval_r;
 
@@ -677,24 +677,19 @@ module rv32_cpu #(
                          : (priv_o == `PRIV_S)             ? `CAUSE_ECALL_S
                          :                                   `CAUSE_ECALL_U;
 
-  // 时序关键优化: ex_illegal (含 12-bit csr_exists/csr_illegal/priv_illegal) 全部经由
-  // 1 拍寄存精确陷阱 ex_pend_trap_r 进入 trap_req，彻底剪断 csr_exists -> trap_redir ->
-  // pc_next -> I-Cache/BHT 12 级 LUT 关键路径 (正常指令零额外周期，异常语义 100% 精确)!
+  // 时序关键优化: ex_illegal、insn_misalign (含 JAL/JALR/BR) 与 amo_misalign 全部经由
+  // 1 拍寄存精确陷阱 ex_pend_trap_r 进入 trap_req，使 exc_req/exc_cause 完全脱离前递与 ex_rs1，
+  // 彻底剪断 u_mem_wb/fast_load_reg -> ex_rs1 -> trap_to_s -> pc_next -> I-Cache/BHT 关键路径!
   assign exc_req    = !lsu_stall && !redir_kill && !any_bus_fault && (
                         id_ex_if_pf ||
                         id_ex_if_fault ||
                         (id_ex_ctrl[`CTRL_SYS_OP] == `SYS_ECALL) ||
-                        (id_ex_ctrl[`CTRL_SYS_OP] == `SYS_EBREAK) ||
-                        insn_misalign_fast ||
-                        amo_misalign);
+                        (id_ex_ctrl[`CTRL_SYS_OP] == `SYS_EBREAK));
 
   assign exc_cause  = id_ex_if_pf                                ? `CAUSE_INSN_PAGE
                     : id_ex_if_fault                             ? `CAUSE_INSN_ACCESS
                     : (id_ex_ctrl[`CTRL_SYS_OP] == `SYS_ECALL)   ? ecall_cause
-                    : (id_ex_ctrl[`CTRL_SYS_OP] == `SYS_EBREAK)  ? `CAUSE_BREAKPOINT
-                    : insn_misalign_fast                         ? `CAUSE_INSN_MISALIGN
-                    : (id_ex_ctrl[`CTRL_AMO_OP] == `AMO_LR)      ? `CAUSE_LOAD_MISALIGN
-                    :                                              `CAUSE_STORE_MISALIGN;
+                    :                                              `CAUSE_BREAKPOINT;
 
   // 异步中断: 不在 CSR/WFI/xRET/FENCE.I/SFENCE 上抢占 (消除 csr_we 与 irq_take 竞争)
   assign irq_take   = irq_pending && !hold_mem && !exc_req && !any_bus_fault &&
@@ -705,7 +700,7 @@ module rv32_cpu #(
   assign trap_req   = wb_fault || mem_fault || ex_pend_trap_r || exc_req || irq_take;
   assign trap_cause = wb_fault       ? {1'b0, wb_fault_cause}
                     : mem_fault      ? {1'b0, mem_fault_cause}
-                    : ex_pend_trap_r ? {1'b0, (ex_pend_is_ill_r ? `CAUSE_ILLEGAL : `CAUSE_INSN_MISALIGN)}
+                    : ex_pend_trap_r ? {1'b0, ex_pend_cause_r}
                     : exc_req        ? {1'b0, exc_cause}
                     :                  irq_cause;
   wire [31:0] trap_pc_sel = wb_fault       ? mem_wb_pc
@@ -716,8 +711,6 @@ module rv32_cpu #(
                     : mem_fault                      ? mem_fault_tval
                     : ex_pend_trap_r                 ? ex_pend_tval_r
                     : (id_ex_if_pf || id_ex_if_fault)? id_ex_pc
-                    : insn_misalign_fast             ? ex_pc_target
-                    : amo_misalign                   ? ex_amo_addr
                     :                                  32'd0;
 
   csr_file #(
@@ -768,47 +761,54 @@ module rv32_cpu #(
   );
 
   // ==========================================================================
-  // C-11 / C-15 寄存重定向 + 1 拍寄存精确陷阱 (条件分支非对齐 / 访存后非法指令)
+  // C-11 / C-15 寄存重定向 + 1 拍寄存精确陷阱 (非法指令 / 跳转非对齐 / AMO 非对齐)
   // ==========================================================================
   assign br_redir     = redirect;
   assign br_redir_eff = br_redir && !trap_redir && !redir_kill && !any_bus_fault;
   wire   ill_defer_cond   = ex_illegal && !id_ex_if_fault && !id_ex_if_pf;
-  wire   ex_pend_trap_eff = (br_misalign_cond || ill_defer_cond) &&
+  wire   ex_pend_trap_eff = (ill_defer_cond || insn_misalign || amo_misalign) &&
                             !hold_mem && !trap_redir && !redir_kill && !any_bus_fault;
+  wire [3:0] ex_pend_cause_in = ill_defer_cond                         ? `CAUSE_ILLEGAL
+                              : insn_misalign                          ? `CAUSE_INSN_MISALIGN
+                              : (id_ex_ctrl[`CTRL_AMO_OP] == `AMO_LR)  ? `CAUSE_LOAD_MISALIGN
+                              :                                          `CAUSE_STORE_MISALIGN;
+  wire [31:0] ex_pend_tval_in = ill_defer_cond ? id_ex_instr
+                              : insn_misalign  ? ex_pc_target
+                              :                  ex_amo_addr;
 
   always @(posedge clk or posedge rst) begin
     if (rst) begin
-      br_redir_r       <= 1'b0;
+      br_redir_r      <= 1'b0;
 `ifndef SYNTHESIS
-      br_redir_r2      <= 1'b0;
+      br_redir_r2     <= 1'b0;
 `endif
-      br_tgt_r         <= 32'd0;
-      ex_pend_trap_r   <= 1'b0;
-      ex_pend_is_ill_r <= 1'b0;
-      ex_pend_pc_r     <= 32'd0;
-      ex_pend_tval_r   <= 32'd0;
+      br_tgt_r        <= 32'd0;
+      ex_pend_trap_r  <= 1'b0;
+      ex_pend_cause_r <= 4'd0;
+      ex_pend_pc_r    <= 32'd0;
+      ex_pend_tval_r  <= 32'd0;
     end
     else if (trap_redir) begin
-      br_redir_r       <= 1'b0;
+      br_redir_r      <= 1'b0;
 `ifndef SYNTHESIS
-      br_redir_r2      <= 1'b0;
+      br_redir_r2     <= 1'b0;
 `endif
-      br_tgt_r         <= 32'd0;
-      ex_pend_trap_r   <= 1'b0;
-      ex_pend_is_ill_r <= 1'b0;
-      ex_pend_pc_r     <= 32'd0;
-      ex_pend_tval_r   <= 32'd0;
+      br_tgt_r        <= 32'd0;
+      ex_pend_trap_r  <= 1'b0;
+      ex_pend_cause_r <= 4'd0;
+      ex_pend_pc_r    <= 32'd0;
+      ex_pend_tval_r  <= 32'd0;
     end
     else begin
-      br_redir_r       <= br_redir_eff;
+      br_redir_r      <= br_redir_eff;
 `ifndef SYNTHESIS
-      br_redir_r2      <= br_redir_r;
+      br_redir_r2     <= br_redir_r;
 `endif
-      br_tgt_r         <= actual_target;
-      ex_pend_trap_r   <= ex_pend_trap_eff;
-      ex_pend_is_ill_r <= ill_defer_cond;
-      ex_pend_pc_r     <= id_ex_pc;
-      ex_pend_tval_r   <= ill_defer_cond ? id_ex_instr : ex_pc_target;
+      br_tgt_r        <= actual_target;
+      ex_pend_trap_r  <= ex_pend_trap_eff;
+      ex_pend_cause_r <= ex_pend_cause_in;
+      ex_pend_pc_r    <= id_ex_pc;
+      ex_pend_tval_r  <= ex_pend_tval_in;
     end
   end
 

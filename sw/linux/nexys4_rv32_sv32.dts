@@ -7,6 +7,7 @@
 //   - CLINT     : 0x0200_0000, 1 MHz timebase (CLINT_TICK_DIV = 100)
 //   - PLIC      : 0x0C00_0000, 7 sources, Context 0 (M-mode) + Context 1 (S-mode)
 //   - NS16550A  : 0x1000_0000, reg-shift=2, reg-io-width=4, 100 MHz, IRQ 1
+//   - SiFive SPI: 0x1000_1100, sifive,spi0 (8B FIFO), 100 MHz, IRQ 2 -> mmc_spi (/dev/mmcblk0)
 // 编译命令:
 //   dtc -I dts -O dtb -o nexys4_rv32_sv32.dtb sw/linux/nexys4_rv32_sv32.dts
 // ============================================================================
@@ -21,11 +22,22 @@
 
 	aliases {
 		serial0 = &uart0;
+		spi0 = &spi0;
 	};
 
 	chosen {
+		/* 默认先由内嵌 initramfs 启动 (可在 Shell 中 mount /dev/mmcblk0p2 /mnt)；
+		 * 如需直接将 32 GB microSD 第二分区作为持久化根文件系统，可改为:
+		 * bootargs = "console=ttyS0,115200n8 earlycon=sbi root=/dev/mmcblk0p2 rw rootwait";
+		 */
 		bootargs = "console=ttyS0,115200n8 earlycon=sbi keep_bootcon root=/dev/ram0 rdinit=/init";
 		stdout-path = "serial0:115200n8";
+	};
+
+	sysclk: clock-100m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <100000000>;
 	};
 
 	cpus {
@@ -88,6 +100,27 @@
 			interrupt-parent = <&plic0>;
 			interrupts = <1>;
 			status = "okay";
+		};
+
+		spi0: spi@10001100 {
+			compatible = "sifive,spi0";
+			reg = <0x10001100 0x00000100>;
+			clocks = <&sysclk>;
+			interrupt-parent = <&plic0>;
+			interrupts = <2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			sifive,fifo-depth = <8>;
+			sifive,max-bits-per-word = <8>;
+			status = "okay";
+
+			mmc@0 {
+				compatible = "mmc-spi-slot";
+				reg = <0>;
+				spi-max-frequency = <25000000>;
+				voltage-ranges = <3300 3300>;
+				disable-wp;
+			};
 		};
 	};
 };

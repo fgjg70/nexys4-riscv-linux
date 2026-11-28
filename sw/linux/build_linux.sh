@@ -21,14 +21,16 @@ JOBS="${JOBS:-$(nproc)}"
 OPENSBI_VER="${OPENSBI_VER:-v1.5.1}"
 LINUX_VER="${LINUX_VER:-v6.6.60}"
 BUSYBOX_VER="${BUSYBOX_VER:-1_36_1}"
+ROOTFS_MB="${ROOTFS_MB:-64}"
+SWAP_MB="${SWAP_MB:-256}"
 
 mkdir -p "$WORK_DIR"
 cd "$WORK_DIR"
 
-echo "=== [1/5] Compile Device Tree (nexys4_rv32_sv32.dtb) ==="
+echo "=== [1/6] Compile Device Tree (nexys4_rv32_sv32.dtb) ==="
 dtc -I dts -O dtb -o "$WORK_DIR/nexys4_rv32_sv32.dtb" "$SCRIPT_DIR/nexys4_rv32_sv32.dts"
 
-echo "=== [2/5] Build Minimal Static BusyBox initramfs (RV32IMA, soft-float) ==="
+echo "=== [2/6] Build Minimal Static BusyBox initramfs (RV32IMA, soft-float) ==="
 if [ ! -d busybox ]; then
   git clone --depth 1 --branch "$BUSYBOX_VER" https://git.busybox.net/busybox
 fi
@@ -39,7 +41,7 @@ make -C busybox ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" \
   EXTRA_CFLAGS="-march=rv32ima_zicsr_zifencei -mabi=ilp32" -j"$JOBS"
 make -C busybox ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" CONFIG_PREFIX="$WORK_DIR/rootfs" install
 
-mkdir -p "$WORK_DIR/rootfs"/{dev,proc,sys,tmp,etc}
+mkdir -p "$WORK_DIR/rootfs"/{dev,proc,sys,tmp,etc,mnt,root}
 cat > "$WORK_DIR/rootfs/init" <<'EOF'
 #!/bin/sh
 mount -t proc none /proc
@@ -51,12 +53,33 @@ echo "  Welcome to Nexys 4 DDR RV32IMA-Sv32 Linux!"
 echo "=============================================="
 uname -a
 cat /proc/cpuinfo
+if [ -b /dev/mmcblk0p2 ]; then
+  mkdir -p /mnt/sd
+  if mount -t ext4 /dev/mmcblk0p2 /mnt/sd 2>/dev/null; then
+    echo "[SD] Mounted /dev/mmcblk0p2 (ext4) -> /mnt/sd"
+  fi
+fi
+if [ -b /dev/mmcblk0p3 ]; then
+  echo "[SD] Swap partition detected: /dev/mmcblk0p3 (run: mkswap /dev/mmcblk0p3 && swapon /dev/mmcblk0p3)"
+fi
 exec /bin/sh
 EOF
 chmod +x "$WORK_DIR/rootfs/init"
 (cd "$WORK_DIR/rootfs" && find . | cpio -H newc -o | gzip -9 > "$WORK_DIR/initramfs.cpio.gz")
 
-echo "=== [3/5] Build Linux $LINUX_VER (RV32IMA + Sv32 + embedded initramfs) ==="
+echo "=== [3/6] Build Optional Persistent ext4 Rootfs Image (rootfs.ext4, ${ROOTFS_MB} MiB) ==="
+ROOTFS_ARGS=()
+if command -v mke2fs >/dev/null 2>&1; then
+  rm -f "$WORK_DIR/rootfs.ext4"
+  truncate -s "${ROOTFS_MB}M" "$WORK_DIR/rootfs.ext4"
+  mke2fs -t ext4 -d "$WORK_DIR/rootfs" -L "NX4_ROOTFS" -F "$WORK_DIR/rootfs.ext4"
+  ROOTFS_ARGS=(--rootfs "$WORK_DIR/rootfs.ext4")
+else
+  echo "[WARN] mke2fs (e2fsprogs) not found; creating empty ${ROOTFS_MB} MiB Part 2 slot"
+  ROOTFS_ARGS=(--rootfs-mb "$ROOTFS_MB")
+fi
+
+echo "=== [4/6] Build Linux $LINUX_VER (RV32IMA + Sv32 + sifive,spi0/mmc_spi + ext4) ==="
 if [ ! -d linux ]; then
   git clone --depth 1 --branch "$LINUX_VER" https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
 fi
@@ -66,7 +89,7 @@ echo "CONFIG_INITRAMFS_SOURCE=\"$WORK_DIR/initramfs.cpio.gz\"" >> linux/.config
 make -C linux ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
 make -C linux ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" Image
 
-echo "=== [4/5] Build OpenSBI $OPENSBI_VER (fw_payload.bin @ 0x8000_0000, S-mode Linux @ 0x8040_0000) ==="
+echo "=== [5/6] Build OpenSBI $OPENSBI_VER (fw_payload.bin @ 0x8000_0000, S-mode Linux @ 0x8040_0000) ==="
 if [ ! -d opensbi ]; then
   git clone --depth 1 --branch "$OPENSBI_VER" https://github.com/riscv-software-src/opensbi.git
 fi
@@ -85,8 +108,12 @@ make -C opensbi \
 FW_BIN="$WORK_DIR/opensbi/build/platform/generic/firmware/fw_payload.bin"
 cp "$FW_BIN" "$WORK_DIR/fw_payload.bin"
 
-echo "=== [5/5] Pack Nexys 4 DDR microSD Image (sd_linux.img) ==="
-python3 "$SCRIPT_DIR/mk_sd_image.py" "$WORK_DIR/fw_payload.bin" -o "$WORK_DIR/sd_linux.img"
+echo "=== [6/6] Pack Nexys 4 DDR MBR+NX4L microSD Image (sd_linux.img) ==="
+python3 "$SCRIPT_DIR/mk_sd_image.py" "$WORK_DIR/fw_payload.bin" \
+  "${ROOTFS_ARGS[@]}" \
+  --swap-mb "$SWAP_MB" \
+  -o "$WORK_DIR/sd_linux.img"
 echo "=== DONE! Artifacts in $WORK_DIR ==="
-echo "  1) microSD : sudo dd if=$WORK_DIR/sd_linux.img of=/dev/sdX bs=1M conv=fsync"
-echo "  2) UART    : python3 sw/bootrom_linux/send_uart.py COMx $WORK_DIR/fw_payload.bin"
+echo "  1) Verilator : make -C sim/verilator run SD=$WORK_DIR/sd_linux.img"
+echo "  2) microSD   : sudo dd if=$WORK_DIR/sd_linux.img of=/dev/sdX bs=1M status=progress conv=fsync"
+echo "  3) UART      : python3 sw/bootrom_linux/send_uart.py COMx $WORK_DIR/fw_payload.bin"

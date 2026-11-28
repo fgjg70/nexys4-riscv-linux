@@ -574,6 +574,75 @@ module tb_periph_stage2;
     while (rd_val[0]) spi_mmio_rd(32'h04, rd_val);
     spi_mmio_rd(32'h00, rd_val);
     check_eq(rd_val, 32'h3C, "spi_rx_3C");
+    spi_mmio_wr(32'h04, 32'b100); // 清除旧中断
+    spi_mmio_wr(32'h08, 32'b001); // 关闭旧中断使能, CS_N=1
+
+    // ---- Test 1b: 标准 SiFive sifive,spi0 视图 (+0x100..+0x174, 8B FIFO/Mode3/DIR/Watermark IRQ) ----
+    $display("[stage2] 1b/5 Testing spi_master sifive,spi0 Linux view...");
+    spi_mmio_wr(32'h100, 32'd1);            // SCKDIV = 1 -> f_clk/4
+    spi_mmio_rd(32'h100, rd_val);
+    check_eq(rd_val, 32'd1, "sifive_sckdiv_rd");
+    spi_mmio_wr(32'h104, 32'd0);            // SCKMODE = Mode 0
+    spi_mmio_wr(32'h114, 32'd1);            // CSDEF = 1 (active low)
+    spi_mmio_wr(32'h118, 32'd0);            // CSMODE = AUTO
+    check_eq({31'd0, spi_cs_n}, 32'd1, "sifive_cs_auto_idle_high");
+    spi_mmio_wr(32'h140, 32'h0008_0000);    // FMT: len=8, dir=0(RX), endian=0(MSB), proto=0
+    spi_mmio_wr(32'h150, 32'd1);            // TXMARK = 1
+    spi_mmio_wr(32'h154, 32'd7);            // RXMARK = 7 (8 字节到达触发 RXWM)
+    spi_mmio_wr(32'h170, 32'b10);           // IE: enable RXWM IRQ
+
+    // 连续压入 8 字节 (填满 8B TX FIFO) 并校验 RXWM 中断与顺序回读
+    spi_mmio_wr(32'h148, 32'h11);
+    spi_mmio_wr(32'h148, 32'h22);
+    spi_mmio_wr(32'h148, 32'h33);
+    spi_mmio_wr(32'h148, 32'h44);
+    spi_mmio_wr(32'h148, 32'h55);
+    spi_mmio_wr(32'h148, 32'h66);
+    spi_mmio_wr(32'h148, 32'h77);
+    spi_mmio_wr(32'h148, 32'h88);
+    check_eq({31'd0, spi_cs_n}, 32'd0, "sifive_cs_auto_active_low");
+
+    spi_mmio_rd(32'h174, rd_val);
+    while (!rd_val[1]) spi_mmio_rd(32'h174, rd_val); // 等待 IP.RXWM (8 字节就绪)
+    check_eq({31'd0, spi_irq}, 32'd1, "sifive_rxwm_irq_high");
+    check_eq({31'd0, spi_cs_n}, 32'd1, "sifive_cs_auto_released");
+
+    spi_mmio_rd(32'h14C, rd_val); check_eq(rd_val, 32'h0000_0011, "sifive_rx_b0");
+    spi_mmio_rd(32'h14C, rd_val); check_eq(rd_val, 32'h0000_0022, "sifive_rx_b1");
+    spi_mmio_rd(32'h14C, rd_val); check_eq(rd_val, 32'h0000_0033, "sifive_rx_b2");
+    spi_mmio_rd(32'h14C, rd_val); check_eq(rd_val, 32'h0000_0044, "sifive_rx_b3");
+    spi_mmio_rd(32'h14C, rd_val); check_eq(rd_val, 32'h0000_0055, "sifive_rx_b4");
+    spi_mmio_rd(32'h14C, rd_val); check_eq(rd_val, 32'h0000_0066, "sifive_rx_b5");
+    spi_mmio_rd(32'h14C, rd_val); check_eq(rd_val, 32'h0000_0077, "sifive_rx_b6");
+    spi_mmio_rd(32'h14C, rd_val); check_eq(rd_val, 32'h0000_0088, "sifive_rx_b7");
+    spi_mmio_rd(32'h14C, rd_val); check_eq(rd_val[31], 1'b1,       "sifive_rx_empty_flag");
+    check_eq({31'd0, spi_irq}, 32'd0, "sifive_rxwm_irq_cleared");
+
+    // 验证 FMT.dir=1 (TX-only: 丢弃 RX 字节不污染 RX FIFO) + TXWM 中断 + CSMODE=HOLD
+    spi_mmio_wr(32'h118, 32'd2);            // CSMODE = HOLD
+    check_eq({31'd0, spi_cs_n}, 32'd0, "sifive_cs_hold_low");
+    spi_mmio_wr(32'h140, 32'h0008_0008);    // FMT: len=8, dir=1 (TX-only)
+    spi_mmio_wr(32'h170, 32'b01);           // IE: enable TXWM IRQ
+    spi_mmio_wr(32'h148, 32'hDE);
+    spi_mmio_wr(32'h148, 32'hAD);
+    spi_mmio_rd(32'h174, rd_val);
+    while (!rd_val[0]) spi_mmio_rd(32'h174, rd_val); // 等待 IP.TXWM (tx_eff_cnt < 1)
+    check_eq({31'd0, spi_irq}, 32'd1, "sifive_txwm_irq_high");
+    spi_mmio_rd(32'h14C, rd_val);
+    check_eq(rd_val[31], 1'b1, "sifive_dir1_no_rx_push");
+    spi_mmio_wr(32'h170, 32'd0);            // 关闭中断
+    check_eq({31'd0, spi_irq}, 32'd0, "sifive_irq_masked");
+
+    // 验证 SPI Mode 3 (POL=1, PHA=1) + LSB-first (endian=1)
+    spi_mmio_wr(32'h104, 32'b11);           // SCKMODE = Mode 3
+    spi_mmio_wr(32'h140, 32'h0008_0004);    // FMT: len=8, dir=0, endian=1 (LSB)
+    spi_mmio_wr(32'h148, 32'hB6);
+    spi_mmio_rd(32'h174, rd_val);
+    while (!rd_val[0]) spi_mmio_rd(32'h174, rd_val);
+    spi_mmio_rd(32'h14C, rd_val);
+    check_eq(rd_val, 32'h0000_00B6, "sifive_mode3_lsb_B6");
+    spi_mmio_wr(32'h118, 32'd3);            // CSMODE = OFF
+    check_eq({31'd0, spi_cs_n}, 32'd1, "sifive_cs_off_high");
 
     // ------------------------------------------------------------------------
     // Test 2: VGA 640x480@60Hz VESA 整帧时序 + 8 色彩条 + RGB565 流模式 + VSYNC IRQ

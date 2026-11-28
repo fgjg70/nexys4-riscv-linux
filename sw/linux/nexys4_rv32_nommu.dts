@@ -14,11 +14,18 @@
 
 	aliases {
 		serial0 = &uart0;
+		spi0 = &spi0;
 	};
 
 	chosen {
 		bootargs = "earlycon=uart8250,mmio32,0x10000000,115200n8 console=ttyS0,115200n8 rdinit=/init";
 		stdout-path = "serial0:115200n8";
+	};
+
+	sysclk: clock-100m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <100000000>;
 	};
 
 	cpus {
@@ -78,6 +85,27 @@
 			current-speed = <115200>;
 			interrupt-parent = <&plic0>;
 			interrupts = <1>;
+		};
+
+		spi0: spi@10001100 {
+			compatible = "sifive,spi0";
+			reg = <0x10001100 0x00000100>;
+			clocks = <&sysclk>;
+			interrupt-parent = <&plic0>;
+			interrupts = <2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			sifive,fifo-depth = <8>;
+			sifive,max-bits-per-word = <8>;
+			status = "okay";
+
+			mmc@0 {
+				compatible = "mmc-spi-slot";
+				reg = <0>;
+				spi-max-frequency = <25000000>;
+				voltage-ranges = <3300 3300>;
+				disable-wp;
+			};
 		};
 	};
 };

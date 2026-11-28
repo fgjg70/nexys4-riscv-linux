@@ -6,14 +6,15 @@
 // 纯 Verilog-2001，内建行为级 SPI Mode 0 SDHC 卡模型 (CMD0/CMD8/CMD55/ACMD41/CMD58/CMD17)
 // ----------------------------------------------------------------------------
 // 验证闭环:
-//   1. rv32_soc 从 0x0000_1000 启动真正的 16 KB bootrom_linux.hex
+//   1. rv32_soc 从 0x0000_1000 启动真正的 16 KB bootrom_linux.hex (驱动 sifive,spi0 视图)
 //   2. BootROM 通过真实 SPI Mode 0 时序初始化 SDHC 卡 (80 dummy clocks + CMD0/8/55/41/58)
-//   3. BootROM 读取 LBA 0 的 NX4L 引导头，经 CMD17 从 SD 卡搬运:
-//        - LBA 2 起的有效载荷 (1024 B 迷你 Sv32 内核桩) -> RAM 0x8000_0000
+//   3. BootROM 先读 LBA 0 (含真实 MBR 分区表 + 0x55AA)，自动回退至 LBA 1 读取 NX4L 引导头，
+//      再经 CMD17 + 8 字节 FIFO 突发从 SD 卡搬运:
+//        - LBA 2 起的有效载荷 (512 B 迷你 Sv32 内核桩) -> RAM 0x8000_0000
 //        - LBA 4 起的模拟 DTB (512 B, 含标准 FDT 魔数 0xD00DFEED 大端) -> RAM 0x8003_8000
 //   4. BootROM 执行 fence.i 并按 RISC-V Linux ABI (a0=0, a1=0x8003_8000) 跳转 0x8000_0000
 //   5. 被加载的内核桩校验 a0==0、a1==0x8003_8000 且 *(uint32*)a1 == 0xEDFE0DD0 (FDT 魔数)，
-//      打印 "BOOT_OK\n" 并写 tohost (0x8003_F000) = 1 结束仿真！
+//      写 tohost (0x8003_F000) = 1 结束仿真！
 // ============================================================================
 
 module tb_bootrom_linux;
@@ -174,15 +175,25 @@ module tb_bootrom_linux;
     for (i = 0; i < RAM_WORDS; i = i + 1) ram_mem[i] = 32'd0;
     for (i = 0; i < SD_SECTORS*512; i = i + 1) sd_img[i] = 8'h00;
 
-    // 1) LBA 0: 32 字节 NX4L 引导头
-    sd_put_u32(0,  32'h4E58_344C); // magic = 'NX4L'
-    sd_put_u32(4,  32'h8000_0000); // payload_load_addr
-    sd_put_u32(8,  32'd512);       // payload_byte_size (1 sector)
-    sd_put_u32(12, 32'd2);         // payload_start_lba = 2
-    sd_put_u32(16, 32'h8003_8000); // dtb_load_addr
-    sd_put_u32(20, 32'd512);       // dtb_byte_size (1 sector)
-    sd_put_u32(24, 32'd4);         // dtb_start_lba = 4
-    sd_put_u32(28, 32'h8000_0000); // entry_pc
+    // 1a) LBA 0: 标准 MBR 分区表 (保留给 Linux /dev/mmcblk0p1..p2，强制验证 LBA 1 回退!)
+    sd_img[446 + 4] = 8'hDA;       // Partition 1: Non-FS raw boot
+    sd_put_u32(446 + 8,  32'd2);   // start LBA = 2
+    sd_put_u32(446 + 12, 32'd4);   // 4 sectors
+    sd_img[462 + 4] = 8'h83;       // Partition 2: Linux ext4 rootfs
+    sd_put_u32(462 + 8,  32'd6);   // start LBA = 6
+    sd_put_u32(462 + 12, 32'd2);   // 2 sectors
+    sd_img[510]     = 8'h55;       // MBR signature
+    sd_img[511]     = 8'hAA;
+
+    // 1b) LBA 1 (offset 512): 32 字节 NX4L 引导头
+    sd_put_u32(512 +  0, 32'h4E58_344C); // magic = 'NX4L'
+    sd_put_u32(512 +  4, 32'h8000_0000); // payload_load_addr
+    sd_put_u32(512 +  8, 32'd512);       // payload_byte_size (1 sector)
+    sd_put_u32(512 + 12, 32'd2);         // payload_start_lba = 2
+    sd_put_u32(512 + 16, 32'h8003_8000); // dtb_load_addr
+    sd_put_u32(512 + 20, 32'd512);       // dtb_byte_size (1 sector)
+    sd_put_u32(512 + 24, 32'd4);         // dtb_start_lba = 4
+    sd_put_u32(512 + 28, 32'h8000_0000); // entry_pc
 
     // 2) LBA 2 (offset 1024): 迷你内核启动桩 (校验 a0==0, a1==0x8003_8000, *(uint32*)a1==0xEDFE0DD0)
     //    0x00: bne  a0, zero, +40 (fail)        -> 0x02051463
