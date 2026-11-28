@@ -51,6 +51,13 @@ module mig_ddr2_bridge #(
   output wire         dma_rd_valid,
   output wire [127:0] dma_rd_data,
 
+  // 75 MHz MIG 侧独立 128-bit DMA 只写端口 (供 OV5640 Write DMA 使用，零侵入 100 MHz CPU 路径)
+  input  wire         dma_wr_req,
+  input  wire [26:0]  dma_wr_addr,
+  input  wire [127:0] dma_wr_data,
+  input  wire [15:0]  dma_wr_mask,
+  output wire         dma_wr_gnt,
+
   // Xilinx MIG 7 Series Native 128-bit 用户接口 (mig_clk 域)
   input  wire         init_calib_complete,
   output reg  [26:0]  app_addr,
@@ -146,14 +153,21 @@ module mig_ddr2_bridge #(
   reg [22:0]  req_line_r;
 
   // 128-bit (4 字) 读行缓冲 (工作在 100 MHz sys_clk 域)
-  reg         rd_buf_valid;
-  reg [22:0]  rd_buf_line;
-  reg [127:0] rd_buf_data;
+  // 任何 75 MHz DMA 写均经 dma_wr_tgl 跨时钟失效 rd_buf，且顶端 2 MiB DMA/FB 窗口不进 rd_buf
+  reg                          rd_buf_valid;
+  reg [22:0]                   rd_buf_line;
+  reg [127:0]                  rd_buf_data;
+  reg                          dma_wr_tgl_mig;
+  (* ASYNC_REG = "TRUE" *) reg dw_s1;
+  (* ASYNC_REG = "TRUE" *) reg dw_s2;
+  reg                          dw_s3;
+  wire                         dma_wr_inval_sys = dw_s2 ^ dw_s3;
 
   wire [1:0]   in_lane     = ram_addr[3:2];
   wire [22:0]  in_line     = ram_addr[26:4];
+  wire         in_is_dma   = (ram_addr[26:21] == 6'b111111); // 0x87E0_0000 .. 0x87FF_FFFF
   wire [26:0]  mig_addr_w  = {1'b0, in_line, 3'b000};
-  wire         rd_buf_hit  = rd_buf_valid && (rd_buf_line == in_line);
+  wire         rd_buf_hit  = rd_buf_valid && !dma_wr_inval_sys && !in_is_dma && (rd_buf_line == in_line);
 
   wire [127:0] wdata_128   = {4{ram_wdata}};
   wire [15:0]  wmask_128   = (in_lane == 2'd0) ? {12'hFFF, ~ram_wstrb} :
@@ -189,9 +203,18 @@ module mig_ddr2_bridge #(
       rd_buf_valid <= 1'b0;
       rd_buf_line  <= 23'd0;
       rd_buf_data  <= 128'd0;
+      dw_s1        <= 1'b0;
+      dw_s2        <= 1'b0;
+      dw_s3        <= 1'b0;
     end
     else begin
       ram_ack <= 1'b0;
+      dw_s1   <= dma_wr_tgl_mig;
+      dw_s2   <= dw_s1;
+      dw_s3   <= dw_s2;
+      if (dma_wr_inval_sys) begin
+        rd_buf_valid <= 1'b0;
+      end
 
       case (s_state)
         S_IDLE: begin
@@ -225,9 +248,11 @@ module mig_ddr2_bridge #(
         end
 
         S_RD_DONE: begin
-          rd_buf_valid <= 1'b1;
-          rd_buf_line  <= req_line_r;
-          rd_buf_data  <= rsp_rd_data;
+          if ((req_line_r[22:17] != 6'b111111) && !dma_wr_inval_sys) begin
+            rd_buf_valid <= 1'b1;
+            rd_buf_line  <= req_line_r;
+            rd_buf_data  <= rsp_rd_data;
+          end
           ram_rdata    <= rsp_lane_w;
           ram_ack      <= 1'b1;
           s_state      <= S_IDLE;
@@ -239,7 +264,7 @@ module mig_ddr2_bridge #(
   end
 
   // ==========================================================================
-  // 4. mig_clk (75 MHz) 后端状态机 (CPU u_req_fifo 与 VGA DMA 公平轮询仲裁 + UG586 握手)
+  // 4. mig_clk (75 MHz) 后端状态机 (CPU / VGA Read DMA / OV5640 Write DMA 三路公平轮询 + UG586)
   // ==========================================================================
   localparam [2:0]
     M_IDLE     = 3'd0,
@@ -251,8 +276,8 @@ module mig_ddr2_bridge #(
   reg [2:0] m_state;
   reg       cmd_done;
   reg       wdf_done;
-  reg       m_rd_owner;   // 0 = CPU (u_rsp_fifo), 1 = DMA (dma_rd_*)
-  reg       dma_turn;     // 公平轮询令牌: CPU 与 VGA DMA 并发时交替服务，双方永不饿死
+  reg       m_rd_owner;   // 0 = CPU (u_rsp_fifo), 1 = VGA Read DMA (dma_rd_*)
+  reg [1:0] arb_ptr;      // 3 路轮询指针: 0=VGA Read, 1=CAM Write, 2=CPU
 
   wire         m_is_wr = req_rd_data[171];
   wire [26:0]  m_addr  = req_rd_data[170:144];
@@ -260,12 +285,39 @@ module mig_ddr2_bridge #(
   wire [127:0] m_wdata = req_rd_data[127:0];
 
   wire cpu_has_req = !req_rd_empty;
-  wire dma_has_req = dma_rd_req;
-  wire pick_dma    = (m_state == M_IDLE) && init_calib_complete && dma_has_req && (!cpu_has_req || dma_turn);
-  wire pick_cpu    = (m_state == M_IDLE) && init_calib_complete && cpu_has_req && (!dma_has_req || !dma_turn);
+  wire vga_has_req = dma_rd_req;
+  wire cam_has_req = dma_wr_req;
+  wire idle_ok     = (m_state == M_IDLE) && init_calib_complete;
+
+  reg pick_vga, pick_cam, pick_cpu;
+  always @(*) begin
+    pick_vga = 1'b0;
+    pick_cam = 1'b0;
+    pick_cpu = 1'b0;
+    if (idle_ok) begin
+      case (arb_ptr)
+        2'd0: begin
+          if      (vga_has_req) pick_vga = 1'b1;
+          else if (cam_has_req) pick_cam = 1'b1;
+          else if (cpu_has_req) pick_cpu = 1'b1;
+        end
+        2'd1: begin
+          if      (cam_has_req) pick_cam = 1'b1;
+          else if (cpu_has_req) pick_cpu = 1'b1;
+          else if (vga_has_req) pick_vga = 1'b1;
+        end
+        default: begin
+          if      (cpu_has_req) pick_cpu = 1'b1;
+          else if (vga_has_req) pick_vga = 1'b1;
+          else if (cam_has_req) pick_cam = 1'b1;
+        end
+      endcase
+    end
+  end
 
   assign req_rd_en    = pick_cpu;
-  assign dma_rd_gnt   = pick_dma;
+  assign dma_rd_gnt   = pick_vga;
+  assign dma_wr_gnt   = pick_cam;
   assign rsp_wr_en    = (m_state == M_READ_DAT) && !m_rd_owner && app_rd_data_valid && !rsp_wr_full;
   assign dma_rd_valid = (m_state == M_READ_DAT) &&  m_rd_owner && app_rd_data_valid;
   assign dma_rd_data  = app_rd_data;
@@ -281,26 +333,41 @@ module mig_ddr2_bridge #(
       app_wdf_wren <= 1'b0;
       cmd_done     <= 1'b0;
       wdf_done     <= 1'b0;
-      m_rd_owner   <= 1'b0;
-      dma_turn     <= 1'b0;
+      m_rd_owner     <= 1'b0;
+      arb_ptr        <= 2'd0;
+      dma_wr_tgl_mig <= 1'b0;
     end
     else begin
       case (m_state)
         M_IDLE: begin
           app_en       <= 1'b0;
           app_wdf_wren <= 1'b0;
-          if (pick_dma) begin
+          if (pick_vga) begin
             m_rd_owner <= 1'b1;
-            dma_turn   <= 1'b0;
+            arb_ptr    <= 2'd1;
             app_addr   <= dma_rd_addr;
             app_cmd    <= CMD_READ;
             app_en     <= 1'b1;
             m_state    <= M_READ_CMD;
           end
+          else if (pick_cam) begin
+            m_rd_owner     <= 1'b0;
+            arb_ptr        <= 2'd2;
+            dma_wr_tgl_mig <= ~dma_wr_tgl_mig;
+            app_addr       <= dma_wr_addr;
+            app_cmd      <= CMD_WRITE;
+            app_en       <= 1'b1;
+            app_wdf_data <= dma_wr_data;
+            app_wdf_mask <= dma_wr_mask;
+            app_wdf_wren <= 1'b1;
+            cmd_done     <= 1'b0;
+            wdf_done     <= 1'b0;
+            m_state      <= M_WRITE;
+          end
           else if (pick_cpu) begin
             // req_rd_en=1 于本拍上升沿弹出 CPU 请求，下拍在 M_LAUNCH 发射至 MIG
             m_rd_owner <= 1'b0;
-            dma_turn   <= 1'b1;
+            arb_ptr    <= 2'd0;
             m_state    <= M_LAUNCH;
           end
         end

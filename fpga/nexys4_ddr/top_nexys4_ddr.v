@@ -215,6 +215,23 @@ module top_nexys4_ddr (
   wire         dma_rd_valid;
   wire [127:0] dma_rd_data;
 
+  wire         cam_dma_en;
+  wire         cam_dma_dbl;
+  wire         cam_dma_vsync_inv;
+  wire         cam_dma_byte_swap;
+  wire [31:0]  cam_dma_base0;
+  wire [31:0]  cam_dma_base1;
+  wire         cam_dma_done_tgl;
+  wire         cam_dma_last_buf;
+  wire         cam_dma_ovf_tgl;
+  wire         cam_dma_busy;
+
+  wire         dma_wr_req;
+  wire [26:0]  dma_wr_addr;
+  wire [127:0] dma_wr_data;
+  wire [15:0]  dma_wr_mask;
+  wire         dma_wr_gnt;
+
   mig_ddr2_bridge u_mig_bridge (
     .sys_clk             (clk_100m),
     .sys_rst             (soc_rst),
@@ -233,6 +250,11 @@ module top_nexys4_ddr (
     .dma_rd_gnt          (dma_rd_gnt),
     .dma_rd_valid        (dma_rd_valid),
     .dma_rd_data         (dma_rd_data),
+    .dma_wr_req          (dma_wr_req),
+    .dma_wr_addr         (dma_wr_addr),
+    .dma_wr_data         (dma_wr_data),
+    .dma_wr_mask         (dma_wr_mask),
+    .dma_wr_gnt          (dma_wr_gnt),
     .init_calib_complete (init_calib_complete),
     .app_addr            (app_addr),
     .app_cmd             (app_cmd),
@@ -266,6 +288,32 @@ module top_nexys4_ddr (
     .px_y                (vga_px_y),
     .px_rgb565           (vga_px_rgb565),
     .underrun_tgl        (vga_dma_underrun)
+  );
+
+  // ---- OV5640 cam_pclk -> 75 MHz MIG 128-bit 双缓冲 Write DMA (128×129-bit 异步 FIFO) ----
+  cam_dma u_cam_dma (
+    .dma_en_sys          (cam_dma_en),
+    .dma_dbl_sys         (cam_dma_dbl),
+    .vsync_inv_sys       (cam_dma_vsync_inv),
+    .byte_swap_sys       (cam_dma_byte_swap),
+    .base0_sys           (cam_dma_base0),
+    .base1_sys           (cam_dma_base1),
+    .done_tgl_o          (cam_dma_done_tgl),
+    .last_buf_o          (cam_dma_last_buf),
+    .ovf_tgl_o           (cam_dma_ovf_tgl),
+    .busy_o              (cam_dma_busy),
+    .cam_pclk            (CAM_PCLK),
+    .cam_vsync           (CAM_VSYNC),
+    .cam_href            (CAM_HREF),
+    .cam_d               (CAM_D),
+    .mig_clk             (ui_clk),
+    .mig_rst             (ui_clk_sync_rst),
+    .init_calib_complete (init_calib_complete),
+    .dma_wr_req          (dma_wr_req),
+    .dma_wr_addr         (dma_wr_addr),
+    .dma_wr_data         (dma_wr_data),
+    .dma_wr_mask         (dma_wr_mask),
+    .dma_wr_gnt          (dma_wr_gnt)
   );
 
   // ---- microSD SPI 引脚三态/固定上拉映射 ----
@@ -342,6 +390,16 @@ module top_nexys4_ddr (
     .cam_stream_rd_en  (1'b0),
     .cam_stream_rgb565 (),
     .cam_stream_empty  (),
+    .cam_dma_en        (cam_dma_en),
+    .cam_dma_dbl       (cam_dma_dbl),
+    .cam_dma_vsync_inv (cam_dma_vsync_inv),
+    .cam_dma_byte_swap (cam_dma_byte_swap),
+    .cam_dma_base0     (cam_dma_base0),
+    .cam_dma_base1     (cam_dma_base1),
+    .cam_dma_done_tgl  (cam_dma_done_tgl),
+    .cam_dma_last_buf  (cam_dma_last_buf),
+    .cam_dma_ovf_tgl   (cam_dma_ovf_tgl),
+    .cam_dma_busy      (cam_dma_busy),
     .gpio_in           ({SW, diag_led}),
     .gpio_out          (gpio_out),
     .gpio_oe           (gpio_oe),

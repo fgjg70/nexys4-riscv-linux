@@ -57,6 +57,7 @@ set rtl_files [list \
   "$root_dir/rtl/video/vga_dma.v" \
   "$root_dir/rtl/camera/ov5640_sccb.v" \
   "$root_dir/rtl/camera/ov5640_capture.v" \
+  "$root_dir/rtl/camera/cam_dma.v" \
   "$root_dir/rtl/soc/rv32_soc.v" \
   "$root_dir/fpga/nexys4_ddr/top_nexys4_ddr.v" \
 ]

@@ -80,6 +80,7 @@ STAGE2_PERIPH_RTL = [
     "rtl/video/vga_dma.v",
     "rtl/camera/ov5640_sccb.v",
     "rtl/camera/ov5640_capture.v",
+    "rtl/camera/cam_dma.v",
     "rtl/soc/mig_ddr2_bridge.v",
 ]
 

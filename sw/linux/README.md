@@ -13,6 +13,7 @@
 | SPI microSD (Legacy) | `0x1000_1000` | 16 B | 板级 `SD_CD_N`/`SD_RESET` 与 `soc_test.hex`/`board_bist.hex` 兼容视图 |
 | SPI microSD (Linux) | `0x1000_1100` | 256 B | 标准 **`sifive,spi0`** (8B TX/RX FIFO, Mode 0..3, PLIC IRQ 2) -> 主线 `spi-sifive` + `mmc_spi` -> **`/dev/mmcblk0`** |
 | VGA 640×480 控制器 | `0x1000_2000` | 16 B | 75 MHz MIG Read DMA + 128×128-bit 行异步 FIFO，PLIC IRQ 3；BootROM 自动置 `FB_BASE=0x87F0_0000` -> Linux **`/dev/fb0`** (`simple-framebuffer` `r5g6b5` + `fbcon`) |
+| OV5640 摄像头 + DMA | `0x1000_3000` | 32 B | 16-bit SCCB (`0x3C`) + `cam_pclk` → 75 MHz MIG 128-bit 双缓冲 Write DMA（`0x87E0_0000` / `0x87F0_0000`，支持单帧 `ONESHOT` 拍照与零 CPU 实时预览），PLIC IRQ 4 |
 | Board GPIO | `0x1000_4000` | 12 B | 标准 **`brcm,bcm6345-gpio`** (`native-endian`, 24-bit：`0..15`=板载 `LED[15:0]`，`16..23`=拨码开关 `SW[7:0]`) -> **`/dev/gpiochip0`** |
 | DDR2 主存 | `0x8000_0000` | 128 MB | `0x8000_0000` OpenSBI, `0x8040_0000` Linux `Image`, 顶端 `0x87E0_0000..0x87FF_FFFF`（2 MiB）为硬件非缓存 DMA/VGA 帧缓冲 |
 
@@ -84,7 +85,13 @@ echo $((BASE+0)) > /sys/class/gpio/export
 echo out > /sys/class/gpio/gpio$((BASE+0))/direction
 echo 1   > /sys/class/gpio/gpio$((BASE+0))/value
 
-# 4) 如需将 32 GB 卡剩余空间全部扩容给 ext4 分区 (在主机 Linux 执行):
+# 4) OV5640 摄像头初始化、VGA 实时预览与拍照存 32 GB SD 卡 (已预装 /usr/bin/ov5640_demo)
+ov5640_demo init                      # SCCB 探测 ChipID=0x5640 并配置 640x480 RGB565
+ov5640_demo preview --double-buf      # 乒乓双缓冲 (0x87E0_0000 <-> 0x87F0_0000) VGA 实时预览
+ov5640_demo snap /mnt/sd/photo.ppm    # 单帧 ONESHOT 抓拍并保存至 32 GB SD 卡 ext4 分区
+ov5640_demo pattern                   # 免摄像头绘制 640x480 彩条渐变测试图
+
+# 5) 如需将 32 GB 卡剩余空间全部扩容给 ext4 分区 (在主机 Linux 执行):
 # sudo growpart /dev/sdX 2 && sudo e2fsck -f /dev/sdX2 && sudo resize2fs /dev/sdX2
 ```
 若希望 Linux 直接以 `/dev/mmcblk0p2` 作为持久化根目录（不走 ram0 initramfs），只需将 `sw/linux/nexys4_rv32_sv32.dts` 中 `chosen.bootargs` 改为：

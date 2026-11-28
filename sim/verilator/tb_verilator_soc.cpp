@@ -647,6 +647,10 @@ int main(int argc, char **argv) {
   top->cam_d = 0;
   top->cam_sio_d_in = 1;
   top->cam_stream_rd_en = 0;
+  top->cam_dma_done_tgl = 0;
+  top->cam_dma_last_buf = 0;
+  top->cam_dma_ovf_tgl = 0;
+  top->cam_dma_busy = 0;
   top->gpio_in = 0;
   top->ext_irq_in = 0;
 

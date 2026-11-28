@@ -191,32 +191,46 @@ module tb_periph_stage2;
   reg         slave_siod_oe;
   wire        siod_line = (cam_sio_d_oe || slave_siod_oe) ? 1'b0 : 1'b1;
 
+  wire        cam_dma_en_w, cam_dma_dbl_w, cam_dma_vsi_w, cam_dma_bsw_w;
+  wire [31:0] cam_dma_b0_w, cam_dma_b1_w;
+  wire        cam_dma_done_w, cam_dma_lbuf_w, cam_dma_ovf_w, cam_dma_busy_w;
+
   ov5640_capture #(
     .CLK_HZ  (50_000_000),
     .SCCB_HZ (1_000_000)      // 仿真加速至 1 MHz (每季度 12 拍)
   ) u_cam (
-    .sys_clk       (sys_clk),
-    .sys_rst       (sys_rst),
-    .req           (cam_req),
-    .we            (cam_we),
-    .addr          (cam_addr),
-    .wdata         (cam_wdata),
-    .wstrb         (4'hF),
-    .ack           (cam_ack),
-    .rdata         (cam_rdata),
-    .irq_o         (cam_irq),
-    .cam_pclk      (cam_pclk),
-    .cam_vsync     (cam_vsync),
-    .cam_href      (cam_href),
-    .cam_d         (cam_d),
-    .cam_pwdn      (cam_pwdn),
-    .cam_rst_n     (cam_rst_n),
-    .sio_c         (cam_sio_c),
-    .sio_d_oe      (cam_sio_d_oe),
-    .sio_d_in      (siod_line),
-    .stream_rd_en  (1'b0),
-    .stream_rgb565 (cam_stream_rgb565),
-    .stream_empty  (cam_stream_empty)
+    .sys_clk         (sys_clk),
+    .sys_rst         (sys_rst),
+    .req             (cam_req),
+    .we              (cam_we),
+    .addr            (cam_addr),
+    .wdata           (cam_wdata),
+    .wstrb           (4'hF),
+    .ack             (cam_ack),
+    .rdata           (cam_rdata),
+    .irq_o           (cam_irq),
+    .cam_pclk        (cam_pclk),
+    .cam_vsync       (cam_vsync),
+    .cam_href        (cam_href),
+    .cam_d           (cam_d),
+    .cam_pwdn        (cam_pwdn),
+    .cam_rst_n       (cam_rst_n),
+    .sio_c           (cam_sio_c),
+    .sio_d_oe        (cam_sio_d_oe),
+    .sio_d_in        (siod_line),
+    .stream_rd_en    (1'b0),
+    .stream_rgb565   (cam_stream_rgb565),
+    .stream_empty    (cam_stream_empty),
+    .dma_en_o        (cam_dma_en_w),
+    .dma_dbl_o       (cam_dma_dbl_w),
+    .dma_vsync_inv_o (cam_dma_vsi_w),
+    .dma_byte_swap_o (cam_dma_bsw_w),
+    .dma_base0_o     (cam_dma_b0_w),
+    .dma_base1_o     (cam_dma_b1_w),
+    .dma_done_tgl_i  (cam_dma_done_w),
+    .dma_last_buf_i  (cam_dma_lbuf_w),
+    .dma_ovf_tgl_i   (cam_dma_ovf_w),
+    .dma_busy_i      (cam_dma_busy_w)
   );
 
   // 简易行为 OV5640 16-bit SCCB 从设备模型 (地址 0x3C, 内置 4 个测试寄存器)
@@ -392,6 +406,12 @@ module tb_periph_stage2;
   wire         dma_rd_valid;
   wire [127:0] dma_rd_data;
 
+  wire         dma_wr_req;
+  wire [26:0]  dma_wr_addr;
+  wire [127:0] dma_wr_data;
+  wire [15:0]  dma_wr_mask;
+  wire         dma_wr_gnt;
+
   mig_ddr2_bridge u_mig_br (
     .sys_clk             (mig_sys_clk),
     .sys_rst             (mig_sys_rst),
@@ -410,6 +430,11 @@ module tb_periph_stage2;
     .dma_rd_gnt          (dma_rd_gnt),
     .dma_rd_valid        (dma_rd_valid),
     .dma_rd_data         (dma_rd_data),
+    .dma_wr_req          (dma_wr_req),
+    .dma_wr_addr         (dma_wr_addr),
+    .dma_wr_data         (dma_wr_data),
+    .dma_wr_mask         (dma_wr_mask),
+    .dma_wr_gnt          (dma_wr_gnt),
     .init_calib_complete (mig_calib),
     .app_addr            (app_addr),
     .app_cmd             (app_cmd),
@@ -422,6 +447,38 @@ module tb_periph_stage2;
     .app_wdf_rdy         (app_wdf_rdy),
     .app_rd_data         (app_rd_data),
     .app_rd_data_valid   (app_rd_data_valid)
+  );
+
+  // ==========================================================================
+  // 8. OV5640 Write DMA (33.3 MHz cam_pclk -> 75 MHz MIG, 16x4 双缓冲压测)
+  // ==========================================================================
+  cam_dma #(
+    .H_ACTIVE    (10'd16),
+    .V_ACTIVE    (10'd4),
+    .FIFO_ADDR_W (4)
+  ) u_cam_dma (
+    .dma_en_sys          (cam_dma_en_w),
+    .dma_dbl_sys         (cam_dma_dbl_w),
+    .vsync_inv_sys       (cam_dma_vsi_w),
+    .byte_swap_sys       (cam_dma_bsw_w),
+    .base0_sys           (cam_dma_b0_w),
+    .base1_sys           (cam_dma_b1_w),
+    .done_tgl_o          (cam_dma_done_w),
+    .last_buf_o          (cam_dma_lbuf_w),
+    .ovf_tgl_o           (cam_dma_ovf_w),
+    .busy_o              (cam_dma_busy_w),
+    .cam_pclk            (cam_pclk),
+    .cam_vsync           (cam_vsync),
+    .cam_href            (cam_href),
+    .cam_d               (cam_d),
+    .mig_clk             (mig_clk),
+    .mig_rst             (mig_rst),
+    .init_calib_complete (mig_calib),
+    .dma_wr_req          (dma_wr_req),
+    .dma_wr_addr         (dma_wr_addr),
+    .dma_wr_data         (dma_wr_data),
+    .dma_wr_mask         (dma_wr_mask),
+    .dma_wr_gnt          (dma_wr_gnt)
   );
 
   // ==========================================================================
@@ -1061,9 +1118,133 @@ module tb_periph_stage2;
     dma_scan_en = 1'b0;
     dma_en_tb   = 1'b0;
 
+    // ------------------------------------------------------------------------
+    // Test 8: OV5640 Write DMA -> DDR2 双缓冲乒乓 -> VGA 实时预览 + ONESHOT 抓拍
+    //         (4 时钟域并发: 33.3MHz cam_pclk / 100MHz CPU / 75MHz MIG / 25MHz VGA)
+    // ------------------------------------------------------------------------
+    $display("[stage2] 8/8 Testing cam_dma -> MIG 3-way arbiter -> vga_dma live preview + oneshot...");
+    // 配置双缓冲 BASE0=0x8000_0280, BASE1=0x8000_0300 (均落在 1 KB ddr_mem 范围内)
+    cam_mmio_wr(32'h18, 32'h8000_0280);
+    cam_mmio_wr(32'h1C, 32'h8000_0300);
+    cam_mmio_rd(32'h18, rd_val); check_eq(rd_val, 32'h8000_0280, "cam_dma_base0_rd");
+    cam_mmio_rd(32'h1C, rd_val); check_eq(rd_val, 32'h8000_0300, "cam_dma_base1_rd");
+    cam_mmio_wr(32'h04, 32'h1A4); // W1C 清除所有历史中断与溢出
+    // 开启 DMA_EN(bit9) | DMA_DBL_BUF(bit10) | FRAME_IRQ_EN(bit5) | CAM_RST_N(bit3)
+    @(negedge cam_pclk); cam_vsync = 1'b0; cam_href = 1'b0;
+    cam_mmio_wr(32'h00, 32'h0000_0628);
+    repeat (6) @(posedge cam_pclk);
+
+    // 发射 Frame 1 (64 RGB565 像素: 0x3000..0x303F) -> 应自动写入 BASE0 (0x8000_0280)
+    @(negedge cam_pclk); cam_vsync = 1'b1;
+    repeat (3) @(negedge cam_pclk);
+    cam_vsync = 1'b0;
+    repeat (2) @(negedge cam_pclk);
+    cam_href = 1'b1;
+    for (px_i = 0; px_i < 64; px_i = px_i + 1) begin
+      exp_px = 16'h3000 + px_i[15:0];
+      cam_d = exp_px[15:8]; @(negedge cam_pclk);
+      cam_d = exp_px[7:0];  @(negedge cam_pclk);
+    end
+    cam_href = 1'b0;
+
+    // 等待 DMA_DONE_IRQ (STAT[7]) 置位，校验 LAST_BUF==0 (BASE0) 与零溢出
+    cam_mmio_rd(32'h04, rd_val);
+    while (!rd_val[7]) cam_mmio_rd(32'h04, rd_val);
+    check_eq({31'd0, rd_val[9]}, 32'd0, "cam_dma_f1_last_buf0");
+    check_eq({31'd0, rd_val[8]}, 32'd0, "cam_dma_f1_no_ovf");
+    check_eq({31'd0, cam_irq},   32'd1, "cam_dma_f1_irq_high");
+    cam_mmio_wr(32'h04, 32'h0000_0084); // W1C DMA_DONE_IRQ + FRAME_IRQ
+
+    // 启动 VGA Read DMA 指向 BASE0，同时并发发射 OV5640 Frame 2 (0x7000..0x703F -> BASE1) 与 CPU 读!
+    ur_before      = dma_underrun_tgl;
+    dma_fb_base_tb = 32'h8000_0280;
+    dma_en_tb      = 1'b1;
+    repeat (6) @(posedge vga_clk);
+    dma_scan_en    = 1'b1;
+
+    dma_px_seen = 0;
+    fork
+      // 通道 1 (25 MHz VGA Read DMA): 从 BASE0 实时扫描 Frame 1 全部 64 像素
+      begin : live_vga_preview_f1
+        while (dma_px_seen < 64) begin
+          @(posedge vga_clk);
+          if (dma_px_active) begin
+            exp_px = 16'h3000 + dma_px_seen[15:0];
+            check_eq({16'd0, dma_px_rgb565}, {16'd0, exp_px}, "cam2vga_live_f1_px");
+            dma_px_seen = dma_px_seen + 1;
+          end
+        end
+      end
+      // 通道 2 (33.3 MHz OV5640 Write DMA): 同步将 Frame 2 写入乒乓缓冲 BASE1 (0x8000_0300)
+      begin : cam_write_f2
+        integer pi2;
+        reg [15:0] px2;
+        @(negedge cam_pclk); cam_vsync = 1'b1;
+        repeat (3) @(negedge cam_pclk);
+        cam_vsync = 1'b0;
+        repeat (2) @(negedge cam_pclk);
+        cam_href = 1'b1;
+        for (pi2 = 0; pi2 < 64; pi2 = pi2 + 1) begin
+          px2 = 16'h7000 + pi2[15:0];
+          cam_d = px2[15:8]; @(negedge cam_pclk);
+          cam_d = px2[7:0];  @(negedge cam_pclk);
+        end
+        cam_href = 1'b0;
+      end
+      // 通道 3 (100 MHz CPU): 并发回读 DDR2 校验 3 路仲裁零饿死
+      begin : cpu_3way_check
+        reg [31:0] c0;
+        mig_rd(32'h8000_0280, c0);
+        check_eq(c0, {16'h3001, 16'h3000}, "cam_dma_f1_cpu_readback");
+      end
+    join
+    check_eq({31'd0, dma_underrun_tgl}, {31'd0, ur_before}, "cam2vga_f1_no_underrun");
+
+    // 校验 Frame 2 落盘至 BASE1 (LAST_BUF==1)，并将 VGA 翻页至 BASE1 验证 64 像素实时预览
+    cam_mmio_rd(32'h04, rd_val);
+    while (!rd_val[7]) cam_mmio_rd(32'h04, rd_val);
+    check_eq({31'd0, rd_val[9]}, 32'd1, "cam_dma_f2_last_buf1");
+    check_eq({31'd0, rd_val[8]}, 32'd0, "cam_dma_f2_no_ovf");
+    cam_mmio_wr(32'h04, 32'h0000_0084);
+
+    dma_fb_base_tb = 32'h8000_0300;
+    dma_px_seen    = 0;
+    while (dma_px_seen < 64) begin
+      @(posedge vga_clk);
+      if (dma_px_active) begin
+        exp_px = 16'h7000 + dma_px_seen[15:0];
+        check_eq({16'd0, dma_px_rgb565}, {16'd0, exp_px}, "cam2vga_live_f2_px");
+        dma_px_seen = dma_px_seen + 1;
+      end
+    end
+    check_eq({31'd0, dma_underrun_tgl}, {31'd0, ur_before}, "cam2vga_f2_no_underrun");
+    dma_scan_en = 1'b0;
+    dma_en_tb   = 1'b0;
+
+    // 验证 DMA_ONESHOT (bit11): 采完 1 帧 (0xB000..0xB03F -> BASE0) 后自动清零 DMA_EN!
+    cam_mmio_wr(32'h00, 32'h0000_0A08); // ONESHOT=1, DBL=0, DMA_EN=1, CAM_RST_N=1
+    repeat (6) @(posedge cam_pclk);
+    @(negedge cam_pclk); cam_vsync = 1'b1;
+    repeat (3) @(negedge cam_pclk);
+    cam_vsync = 1'b0;
+    repeat (2) @(negedge cam_pclk);
+    cam_href = 1'b1;
+    for (px_i = 0; px_i < 64; px_i = px_i + 1) begin
+      exp_px = 16'hB000 + px_i[15:0];
+      cam_d = exp_px[15:8]; @(negedge cam_pclk);
+      cam_d = exp_px[7:0];  @(negedge cam_pclk);
+    end
+    cam_href = 1'b0;
+    cam_mmio_rd(32'h04, rd_val);
+    while (!rd_val[7]) cam_mmio_rd(32'h04, rd_val);
+    cam_mmio_rd(32'h00, rd_val);
+    check_eq({31'd0, rd_val[9]}, 32'd0, "cam_dma_oneshot_autoclr");
+    mig_rd(32'h8000_0280, rd_val);
+    check_eq(rd_val, {16'hB001, 16'hB000}, "cam_dma_oneshot_px01");
+
     if (fail_cnt == 0) begin
       $display("=================================================");
-      $display("  Stage 2 Peripherals (SPI/VGA/DMA/GPIO/OV5640/MIG) PASS");
+      $display("  Stage 2 Peripherals (SPI/VGA/DMA/GPIO/OV5640+DMA/MIG) PASS");
       $display("  RESULT : PASS");
     end
     else begin
