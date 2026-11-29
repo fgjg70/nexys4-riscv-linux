@@ -15,6 +15,9 @@
 //   - spi_master     : SPI Mode 0 microSD (0x1000_1000, PLIC Source 2)
 //   - vga_ctrl       : 640×480@60Hz 12-bit VGA (0x1000_2000, PLIC Source 3)
 //   - ov5640_capture : JA+JB Pmod OV5640 SCCB/DVP (0x1000_3000, PLIC Source 4)
+//   - gpio_mmio      : 29-bit GPIO (LED/SW/BTN) + 7 段数码管控制 (0x1000_4000)
+//   - ps2_kbd        : USB-HID -> PS/2 键盘控制器 (0x1000_5000, PLIC Source 5, altr,ps2-1.0)
+//   - seven_seg      : 8 位数码管硬件状态监视器 (默认实时显示 PC，支持软件接管)
 // 外部主存口 (ram_*): 仿真接多拍行为 RAM，Nexys 4 DDR 实板接 MIG 7 Series DDR2 桥。
 // ============================================================================
 
@@ -91,13 +94,24 @@ module rv32_soc #(
   input  wire        cam_dma_ovf_tgl,
   input  wire        cam_dma_busy,
 
-  // 板载 MMIO GPIO (0x1000_4000: LED[15:0] + SW[7:0], 兼容 brcm,bcm6345-gpio)
-  input  wire [23:0] gpio_in,
-  output wire [23:0] gpio_out,
-  output wire [23:0] gpio_oe,
+  // 板载 MMIO GPIO (0x1000_4000: LED[15:0]+SW[7:0]+BTN[4:0], 兼容 brcm,bcm6345-gpio)
+  input  wire [28:0] gpio_in,
+  output wire [28:0] gpio_out,
+  output wire [28:0] gpio_oe,
 
-  // 预留外部中断输入 (PLIC Source 5..7)
-  input  wire [2:0]  ext_irq_in,
+  // USB-HID -> PS/2 键盘物理引脚 (0x1000_5000, PLIC Source 5, 开漏)
+  input  wire        ps2_clk_i,
+  output wire        ps2_clk_oe,
+  input  wire        ps2_dat_i,
+  output wire        ps2_dat_oe,
+
+  // 8 位七段数码管物理输出 (低有效)
+  output wire [6:0]  seg_cathode,
+  output wire        seg_dp,
+  output wire [7:0]  seg_an,
+
+  // 预留外部中断输入 (PLIC Source 6..7)
+  input  wire [1:0]  ext_irq_in,
 
   // 调试与仿真观测输出
   output wire [31:0] dbg_pc,
@@ -186,10 +200,19 @@ module rv32_soc #(
   wire [31:0] gpio_addr, gpio_wdata, gpio_rdata;
   wire [3:0]  gpio_wstrb;
 
+  wire        ps2_req, ps2_we, ps2_ack;
+  wire [31:0] ps2_addr, ps2_wdata, ps2_rdata;
+  wire [3:0]  ps2_wstrb;
+
+  wire [31:0] seg_val;
+  wire        seg_sw_en;
+  wire [7:0]  seg_dp_mask;
+  wire [7:0]  seg_blank_mask;
+
   // 中断与实时时间
   wire [63:0] mtime_val;
   wire        irq_sw, irq_timer, irq_ext, irq_sext;
-  wire        uart_irq, spi_irq, vga_irq, cam_irq;
+  wire        uart_irq, spi_irq, vga_irq, cam_irq, ps2_irq;
 
   rv32_cpu #(
     .ENABLE_SU    (1),
@@ -469,6 +492,13 @@ module rv32_soc #(
     .gpio_wstrb  (gpio_wstrb),
     .gpio_ack    (gpio_ack),
     .gpio_rdata  (gpio_rdata),
+    .ps2_req     (ps2_req),
+    .ps2_we      (ps2_we),
+    .ps2_addr    (ps2_addr),
+    .ps2_wdata   (ps2_wdata),
+    .ps2_wstrb   (ps2_wstrb),
+    .ps2_ack     (ps2_ack),
+    .ps2_rdata   (ps2_rdata),
     .ram_req     (ram_req),
     .ram_we      (ram_we),
     .ram_addr    (ram_addr),
@@ -513,7 +543,7 @@ module rv32_soc #(
     .wstrb    (plic_wstrb),
     .ack      (plic_ack),
     .rdata    (plic_rdata),
-    .irq_src  ({ext_irq_in, cam_irq, vga_irq, spi_irq, uart_irq}),
+    .irq_src  ({ext_irq_in, ps2_irq, cam_irq, vga_irq, spi_irq, uart_irq}),
     .irq_ext  (irq_ext),
     .irq_sext (irq_sext)
   );
@@ -581,19 +611,57 @@ module rv32_soc #(
     .vga_vs         (vga_vs)
   );
 
-  gpio_mmio #(.WIDTH(24)) u_gpio (
-    .clk      (clk),
-    .rst      (rst),
-    .req      (gpio_req),
-    .we       (gpio_we),
-    .addr     (gpio_addr),
-    .wdata    (gpio_wdata),
-    .wstrb    (gpio_wstrb),
-    .ack      (gpio_ack),
-    .rdata    (gpio_rdata),
-    .gpio_in  (gpio_in),
-    .gpio_out (gpio_out),
-    .gpio_oe  (gpio_oe)
+  gpio_mmio #(.WIDTH(29)) u_gpio (
+    .clk            (clk),
+    .rst            (rst),
+    .req            (gpio_req),
+    .we             (gpio_we),
+    .addr           (gpio_addr),
+    .wdata          (gpio_wdata),
+    .wstrb          (gpio_wstrb),
+    .ack            (gpio_ack),
+    .rdata          (gpio_rdata),
+    .gpio_in        (gpio_in),
+    .gpio_out       (gpio_out),
+    .gpio_oe        (gpio_oe),
+    .seg_val        (seg_val),
+    .seg_sw_en      (seg_sw_en),
+    .seg_dp_mask    (seg_dp_mask),
+    .seg_blank_mask (seg_blank_mask)
+  );
+
+  ps2_kbd #(
+    .INHIBIT_CYCLES    ((CLK_HZ / 10000) + 500),
+    .TIMEOUT_CYCLES    (CLK_HZ / 100),
+    .RX_TIMEOUT_CYCLES (CLK_HZ / 2000)
+  ) u_ps2 (
+    .clk        (clk),
+    .rst        (rst),
+    .req        (ps2_req),
+    .we         (ps2_we),
+    .addr       (ps2_addr),
+    .wdata      (ps2_wdata),
+    .wstrb      (ps2_wstrb),
+    .ack        (ps2_ack),
+    .rdata      (ps2_rdata),
+    .irq_o      (ps2_irq),
+    .ps2_clk_i  (ps2_clk_i),
+    .ps2_clk_oe (ps2_clk_oe),
+    .ps2_dat_i  (ps2_dat_i),
+    .ps2_dat_oe (ps2_dat_oe)
+  );
+
+  seven_seg #(
+    .SCAN_BITS (17)
+  ) u_seven_seg (
+    .clk         (clk),
+    .rst         (rst),
+    .disp_val    (seg_sw_en ? seg_val        : dbg_pc),
+    .dp_mask     (seg_sw_en ? seg_dp_mask    : 8'b0001_0000),
+    .blank_mask  (seg_sw_en ? seg_blank_mask : 8'h00),
+    .seg_cathode (seg_cathode),
+    .seg_dp      (seg_dp),
+    .seg_an      (seg_an)
   );
 
   ov5640_capture #(

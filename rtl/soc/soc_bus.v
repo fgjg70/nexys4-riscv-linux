@@ -13,7 +13,8 @@
 //   0x1000_1000 .. 0x1000_1FFF : SPI microSD   (PLIC Source 2)
 //   0x1000_2000 .. 0x1000_2FFF : VGA 640x480   (PLIC Source 3)
 //   0x1000_3000 .. 0x1000_3FFF : OV5640 Camera (PLIC Source 4)
-//   0x1000_4000 .. 0x1000_4FFF : Board GPIO    (LED[15:0] + SW[7:0])
+//   0x1000_4000 .. 0x1000_4FFF : Board GPIO    (LED[15:0]+SW[7:0]+BTN[4:0]) + 7-Seg
+//   0x1000_5000 .. 0x1000_5FFF : PS/2 Keyboard (altr,ps2-1.0, PLIC Source 5)
 //   0x8000_0000 .. 0x87FF_FFFF : 128 MB 统一主存 (仿真行为 RAM / 实板 MIG DDR2)
 //   其余任意未映射地址         : 单拍返回 ack=1, err=1 (触发 CPU 精确访问异常)
 // ============================================================================
@@ -102,7 +103,7 @@ module soc_bus (
   input  wire        cam_ack,
   input  wire [31:0] cam_rdata,
 
-  // Slave 7: 板载 GPIO (LED + SW)
+  // Slave 7: 板载 GPIO (LED + SW + BTN) + 7 段数码管
   output wire        gpio_req,
   output wire        gpio_we,
   output wire [31:0] gpio_addr,
@@ -111,7 +112,16 @@ module soc_bus (
   input  wire        gpio_ack,
   input  wire [31:0] gpio_rdata,
 
-  // Slave 8: 统一主存 (DDR2 / RAM)
+  // Slave 8: USB-HID -> PS/2 键盘控制器 (altr,ps2-1.0)
+  output wire        ps2_req,
+  output wire        ps2_we,
+  output wire [31:0] ps2_addr,
+  output wire [31:0] ps2_wdata,
+  output wire [3:0]  ps2_wstrb,
+  input  wire        ps2_ack,
+  input  wire [31:0] ps2_rdata,
+
+  // Slave 9: 统一主存 (DDR2 / RAM)
   output wire        ram_req,
   output wire        ram_we,
   output wire [31:0] ram_addr,
@@ -144,11 +154,13 @@ module soc_bus (
   wire sel_vga   = (bus_addr[31:12] == 20'h10002);        // 0x1000_2000 .. 0x1000_2FFF
   wire sel_cam   = (bus_addr[31:12] == 20'h10003);        // 0x1000_3000 .. 0x1000_3FFF
   wire sel_gpio  = (bus_addr[31:12] == 20'h10004);        // 0x1000_4000 .. 0x1000_4FFF
+  wire sel_ps2   = (bus_addr[31:12] == 20'h10005);        // 0x1000_5000 .. 0x1000_5FFF
   wire sel_ram   = ((bus_addr & `SOC_RAM_MASK) == `SOC_RAM_BASE);
 
   wire rom_wr_err = bus_req && sel_rom && bus_we;
   wire unmapped   = bus_req && !(sel_rom || sel_clint || sel_plic ||
-                                 sel_uart || sel_spi || sel_vga || sel_cam || sel_gpio || sel_ram);
+                                 sel_uart || sel_spi || sel_vga || sel_cam ||
+                                 sel_gpio || sel_ps2 || sel_ram);
 
   assign rom_req     = bus_req && sel_rom && !bus_we;
   assign rom_addr    = bus_addr;
@@ -195,6 +207,12 @@ module soc_bus (
   assign gpio_wdata  = bus_wdata;
   assign gpio_wstrb  = bus_wstrb;
 
+  assign ps2_req     = bus_req && sel_ps2;
+  assign ps2_we      = bus_we;
+  assign ps2_addr    = bus_addr;
+  assign ps2_wdata   = bus_wdata;
+  assign ps2_wstrb   = bus_wstrb;
+
   assign ram_req     = bus_req && sel_ram;
   assign ram_we      = bus_we;
   assign ram_addr    = bus_addr;
@@ -209,7 +227,7 @@ module soc_bus (
   end
 
   wire        bus_ack   = rom_ack | clint_ack | plic_ack | uart_ack |
-                          spi_ack | vga_ack | cam_ack | gpio_ack | ram_ack | err_ack_r;
+                          spi_ack | vga_ack | cam_ack | gpio_ack | ps2_ack | ram_ack | err_ack_r;
   wire [31:0] bus_rdata = rom_ack   ? rom_rdata   :
                           clint_ack ? clint_rdata :
                           plic_ack  ? plic_rdata  :
@@ -218,6 +236,7 @@ module soc_bus (
                           vga_ack   ? vga_rdata   :
                           cam_ack   ? cam_rdata   :
                           gpio_ack  ? gpio_rdata  :
+                          ps2_ack   ? ps2_rdata   :
                           ram_ack   ? ram_rdata   : 32'd0;
   wire        bus_err   = err_ack_r || (ram_ack && ram_err);
 

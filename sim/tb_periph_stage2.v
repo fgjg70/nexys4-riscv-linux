@@ -482,30 +482,182 @@ module tb_periph_stage2;
   );
 
   // ==========================================================================
-  // 6. Board MMIO GPIO (brcm,bcm6345-gpio 兼容: LED[15:0] + SW[7:0])
+  // 6. Board MMIO GPIO (brcm,bcm6345-gpio 兼容: LED[15:0]+SW[7:0]+BTN[4:0]) + 7-Seg
   // ==========================================================================
   reg         gpio_req, gpio_we;
   reg  [31:0] gpio_addr, gpio_wdata;
   reg  [3:0]  gpio_wstrb;
   wire        gpio_ack;
   wire [31:0] gpio_rdata;
-  reg  [23:0] gpio_in_tb;
-  wire [23:0] gpio_out_tb, gpio_oe_tb;
+  reg  [28:0] gpio_in_tb;
+  wire [28:0] gpio_out_tb, gpio_oe_tb;
+  wire [31:0] seg_val_tb;
+  wire        seg_sw_en_tb;
+  wire [7:0]  seg_dp_mask_tb, seg_blank_mask_tb;
+  reg  [31:0] hw_pc_tb;
+  wire [6:0]  seg_cathode_tb;
+  wire        seg_dp_tb;
+  wire [7:0]  seg_an_tb;
 
-  gpio_mmio #(.WIDTH(24)) u_gpio (
-    .clk      (sys_clk),
-    .rst      (sys_rst),
-    .req      (gpio_req),
-    .we       (gpio_we),
-    .addr     (gpio_addr),
-    .wdata    (gpio_wdata),
-    .wstrb    (gpio_wstrb),
-    .ack      (gpio_ack),
-    .rdata    (gpio_rdata),
-    .gpio_in  (gpio_in_tb),
-    .gpio_out (gpio_out_tb),
-    .gpio_oe  (gpio_oe_tb)
+  gpio_mmio #(.WIDTH(29)) u_gpio (
+    .clk            (sys_clk),
+    .rst            (sys_rst),
+    .req            (gpio_req),
+    .we             (gpio_we),
+    .addr           (gpio_addr),
+    .wdata          (gpio_wdata),
+    .wstrb          (gpio_wstrb),
+    .ack            (gpio_ack),
+    .rdata          (gpio_rdata),
+    .gpio_in        (gpio_in_tb),
+    .gpio_out       (gpio_out_tb),
+    .gpio_oe        (gpio_oe_tb),
+    .seg_val        (seg_val_tb),
+    .seg_sw_en      (seg_sw_en_tb),
+    .seg_dp_mask    (seg_dp_mask_tb),
+    .seg_blank_mask (seg_blank_mask_tb)
   );
+
+  seven_seg #(.SCAN_BITS(5)) u_seven_seg (
+    .clk         (sys_clk),
+    .rst         (sys_rst),
+    .disp_val    (seg_sw_en_tb ? seg_val_tb        : hw_pc_tb),
+    .dp_mask     (seg_sw_en_tb ? seg_dp_mask_tb    : 8'b0001_0000),
+    .blank_mask  (seg_sw_en_tb ? seg_blank_mask_tb : 8'h00),
+    .seg_cathode (seg_cathode_tb),
+    .seg_dp      (seg_dp_tb),
+    .seg_an      (seg_an_tb)
+  );
+
+  // ==========================================================================
+  // 6b. USB-HID -> PS/2 Keyboard Controller (altr,ps2-1.0, PLIC Source 5)
+  // ==========================================================================
+  reg         ps2_req, ps2_we;
+  reg  [31:0] ps2_addr, ps2_wdata;
+  reg  [3:0]  ps2_wstrb;
+  wire        ps2_ack, ps2_irq;
+  wire [31:0] ps2_rdata;
+  reg         ps2_dev_clk_low, ps2_dev_dat_low;
+  wire        ps2_clk_oe, ps2_dat_oe;
+  wire        ps2_clk_bus = !(ps2_clk_oe || ps2_dev_clk_low);
+  wire        ps2_dat_bus = !(ps2_dat_oe || ps2_dev_dat_low);
+
+  ps2_kbd #(
+    .INHIBIT_CYCLES    (16),
+    .TIMEOUT_CYCLES    (400),
+    .RX_TIMEOUT_CYCLES (120)
+  ) u_ps2 (
+    .clk        (sys_clk),
+    .rst        (sys_rst),
+    .req        (ps2_req),
+    .we         (ps2_we),
+    .addr       (ps2_addr),
+    .wdata      (ps2_wdata),
+    .wstrb      (ps2_wstrb),
+    .ack        (ps2_ack),
+    .rdata      (ps2_rdata),
+    .irq_o      (ps2_irq),
+    .ps2_clk_i  (ps2_clk_bus),
+    .ps2_clk_oe (ps2_clk_oe),
+    .ps2_dat_i  (ps2_dat_bus),
+    .ps2_dat_oe (ps2_dat_oe)
+  );
+
+  task ps2_mmio_wr;
+    input [31:0] a;
+    input [31:0] d;
+    input [3:0]  s;
+    begin
+      @(negedge sys_clk);
+      ps2_req = 1'b1; ps2_we = 1'b1; ps2_addr = a; ps2_wdata = d; ps2_wstrb = s;
+      @(posedge sys_clk);
+      while (!ps2_ack) @(posedge sys_clk);
+      @(negedge sys_clk);
+      ps2_req = 1'b0; ps2_we = 1'b0;
+    end
+  endtask
+
+  task ps2_mmio_rd;
+    input  [31:0] a;
+    output [31:0] d;
+    begin
+      @(negedge sys_clk);
+      ps2_req = 1'b1; ps2_we = 1'b0; ps2_addr = a; ps2_wdata = 32'd0; ps2_wstrb = 4'h0;
+      @(posedge sys_clk);
+      while (!ps2_ack) @(posedge sys_clk);
+      d = ps2_rdata;
+      @(negedge sys_clk);
+      ps2_req = 1'b0;
+    end
+  endtask
+
+  // 模拟 PS/2 设备向主机发送 1 帧 (11-bit: start=0, D0..D7, parity, stop=1)
+  task ps2_dev_send;
+    input [7:0] data_b;
+    input       bad_parity;
+    integer     bi;
+    reg [10:0]  frame;
+    reg         par_bit;
+    begin
+      par_bit = bad_parity ? (^data_b) : ~(^data_b);
+      frame   = {1'b1, par_bit, data_b, 1'b0};
+      for (bi = 0; bi < 11; bi = bi + 1) begin
+        ps2_dev_dat_low = ~frame[bi];
+        repeat (10) @(posedge sys_clk);
+        ps2_dev_clk_low = 1'b1;
+        repeat (12) @(posedge sys_clk);
+        ps2_dev_clk_low = 1'b0;
+        repeat (6) @(posedge sys_clk);
+      end
+      ps2_dev_dat_low = 1'b0;
+      repeat (16) @(posedge sys_clk);
+    end
+  endtask
+
+  // 模拟 PS/2 设备接收主机 TX 帧 (检测 inhibit -> start -> release CLK -> 产生 11 个时钟 + ACK/NACK)
+  task ps2_dev_recv_host;
+    input        send_ack;
+    output [7:0] rx_b;
+    output       par_ok;
+    output       stop_ok;
+    integer      bi;
+    reg [7:0]    cap_d;
+    reg          cap_p;
+    reg          cap_s;
+    begin
+      // 等待主机拉低 CLK (inhibit) -> 拉低 DATA (start) -> 释放 CLK
+      while (!ps2_clk_oe) @(posedge sys_clk);
+      while (ps2_clk_oe)  @(posedge sys_clk);
+      // 等待主机释放 CLK 经滤波拉高
+      repeat (12) @(posedge sys_clk);
+      cap_d = 8'd0;
+      cap_p = 1'b0;
+      cap_s = 1'b0;
+      // 产生 10 个脉冲读取 D0..D7, Parity, Stop (主机在下降沿驱动，设备在上升沿采样)
+      for (bi = 0; bi < 10; bi = bi + 1) begin
+        ps2_dev_clk_low = 1'b1;
+        repeat (14) @(posedge sys_clk);
+        ps2_dev_clk_low = 1'b0;
+        repeat (4) @(posedge sys_clk);
+        if (bi < 8)       cap_d[bi] = ps2_dat_bus;
+        else if (bi == 8) cap_p     = ps2_dat_bus;
+        else              cap_s     = ps2_dat_bus;
+        repeat (10) @(posedge sys_clk);
+      end
+      // 第 11 个脉冲: 设备输出 ACK (DATA=0) 或 NACK (DATA=1)
+      ps2_dev_dat_low = send_ack ? 1'b1 : 1'b0;
+      repeat (8) @(posedge sys_clk);
+      ps2_dev_clk_low = 1'b1;
+      repeat (14) @(posedge sys_clk);
+      ps2_dev_clk_low = 1'b0;
+      repeat (6) @(posedge sys_clk);
+      ps2_dev_dat_low = 1'b0;
+      repeat (16) @(posedge sys_clk);
+      rx_b    = cap_d;
+      par_ok  = ((^cap_d ^ cap_p) == 1'b1);
+      stop_ok = (cap_s == 1'b1);
+    end
+  endtask
 
   task gpio_mmio_wr;
     input [31:0] a;
@@ -722,7 +874,15 @@ module tb_periph_stage2;
     gpio_addr     = 32'd0;
     gpio_wdata    = 32'd0;
     gpio_wstrb    = 4'h0;
-    gpio_in_tb    = 24'hA5_1234;
+    gpio_in_tb    = 29'h15_A5_1234;  // BTN=5'b10101, SW=8'hA5, diag_led=16'h1234
+    hw_pc_tb      = 32'h8000_1234;
+    ps2_req       = 1'b0;
+    ps2_we        = 1'b0;
+    ps2_addr      = 32'd0;
+    ps2_wdata     = 32'd0;
+    ps2_wstrb     = 4'h0;
+    ps2_dev_clk_low = 1'b0;
+    ps2_dev_dat_low = 1'b0;
     dma_en_tb     = 1'b0;
     dma_fb_base_tb = 32'h8000_0100;
     dma_scan_en   = 1'b0;
@@ -1035,24 +1195,24 @@ module tb_periph_stage2;
     end
 
     // ------------------------------------------------------------------------
-    // Test 6: Board MMIO GPIO (brcm,bcm6345-gpio: DIROUT/DAT/INPUT_RAW + 字节掩码)
+    // Test 6: Board MMIO GPIO (29-bit brcm,bcm6345-gpio: LED[15:0]+SW[7:0]+BTN[4:0] + 7-Seg 控制)
     // ------------------------------------------------------------------------
-    $display("[stage2] 6/7 Testing gpio_mmio (brcm,bcm6345-gpio LED/SW)...");
+    $display("[stage2] 6/10 Testing 29-bit gpio_mmio (LED/SW/5-BTN + 7-seg regs)...");
     repeat (4) @(posedge sys_clk);
     gpio_mmio_rd(32'h00, rd_val); check_eq(rd_val, 32'h0000_0000, "gpio_dirout_rst0");
-    gpio_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h00A5_1234, "gpio_dat_input_sync");
-    gpio_mmio_rd(32'h08, rd_val); check_eq(rd_val, 32'h00A5_1234, "gpio_raw_input_sync");
-    // 接管低 8 路 LED 输出 (DIROUT=0x00FF)，驱动 0x005A，高 8 路 LED 与 8 路 SW 仍反映物理输入
+    gpio_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h15A5_1234, "gpio_dat_input_sync");
+    gpio_mmio_rd(32'h08, rd_val); check_eq(rd_val, 32'h15A5_1234, "gpio_raw_input_sync");
+    // 接管低 8 路 LED 输出 (DIROUT=0x00FF)，驱动 0x005A，高 8 路 LED、8 路 SW 与 5 路 BTN 仍反映物理输入
     gpio_mmio_wr(32'h00, 32'h0000_00FF, 4'b0001);
     gpio_mmio_wr(32'h04, 32'h0000_005A, 4'b0001);
-    check_eq({8'd0, gpio_oe_tb},  32'h0000_00FF, "gpio_oe_low8");
-    check_eq({8'd0, gpio_out_tb}, 32'h0000_005A, "gpio_out_5A");
-    gpio_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h00A5_125A, "gpio_dat_mixed_io");
-    // 更新物理开关输入 SW=0x3C，验证 2-FF 同步更新
-    gpio_in_tb = 24'h3C_5678;
+    check_eq({3'd0, gpio_oe_tb},  32'h0000_00FF, "gpio_oe_low8");
+    check_eq({3'd0, gpio_out_tb}, 32'h0000_005A, "gpio_out_5A");
+    gpio_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h15A5_125A, "gpio_dat_mixed_io");
+    // 更新物理开关 SW=0x3C 与 5 向按键 BTN=5'b01110，验证 2-FF 同步更新
+    gpio_in_tb = 29'h0E_3C_5678;
     repeat (4) @(posedge sys_clk);
-    gpio_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h003C_565A, "gpio_dat_sw_updated");
-    gpio_mmio_rd(32'h08, rd_val); check_eq(rd_val, 32'h003C_5678, "gpio_raw_sw_updated");
+    gpio_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h0E3C_565A, "gpio_dat_sw_btn_updated");
+    gpio_mmio_rd(32'h08, rd_val); check_eq(rd_val, 32'h0E3C_5678, "gpio_raw_sw_btn_updated");
 
     // ------------------------------------------------------------------------
     // Test 7: 3-Clock-Domain VGA Read DMA (100MHz CPU -> 75MHz MIG -> 25MHz VGA + 翻页)
@@ -1242,9 +1402,153 @@ module tb_periph_stage2;
     mig_rd(32'h8000_0280, rd_val);
     check_eq(rd_val, {16'hB001, 16'hB000}, "cam_dma_oneshot_px01");
 
+    // ------------------------------------------------------------------------
+    // Test 9: USB-HID -> PS/2 Keyboard Controller (altr,ps2-1.0 RX FIFO/Parity/IRQ + TX ACK/NACK)
+    // ------------------------------------------------------------------------
+    $display("[stage2] 9/10 Testing ps2_kbd (altr,ps2-1.0 RX FIFO/parity/watchdog/IRQ + TX ACK/NACK)...");
+    begin : ps2_test_blk
+      reg [7:0] tx_cap;
+      reg       tx_par_ok;
+      reg       tx_stop_ok;
+      integer   gi;
+
+      // 9.1 复位态: 空 FIFO 返回 0, IRQ=0
+      ps2_mmio_rd(32'h00, rd_val); check_eq(rd_val, 32'h0000_0000, "ps2_rst_data0");
+      ps2_mmio_rd(32'h04, rd_val); check_eq(rd_val, 32'h0000_0000, "ps2_rst_ctrl0");
+      check_eq({31'd0, ps2_irq}, 32'd0, "ps2_rst_irq0");
+
+      // 9.2 设备发送: 'A' make(0x1C), break(0xF0), 'A' release(0x1C), 错误校验帧(0x55 丢弃), 截断毛刺帧 + 0x5A(Enter)
+      ps2_dev_send(8'h1C, 1'b0);
+      ps2_dev_send(8'hF0, 1'b0);
+      ps2_dev_send(8'h1C, 1'b0);
+      ps2_dev_send(8'h55, 1'b1);  // 故意破坏奇校验 -> 必须被丢弃
+      // 发送 3 个残缺脉冲后静默超过 RX_TIMEOUT_CYCLES (120 拍)，验证看门狗自动复位不失步
+      for (gi = 0; gi < 3; gi = gi + 1) begin
+        ps2_dev_dat_low = 1'b1;
+        repeat (10) @(posedge sys_clk);
+        ps2_dev_clk_low = 1'b1;
+        repeat (10) @(posedge sys_clk);
+        ps2_dev_clk_low = 1'b0;
+      end
+      ps2_dev_dat_low = 1'b0;
+      repeat (160) @(posedge sys_clk);
+      ps2_dev_send(8'h5A, 1'b0);  // Enter 扫描码
+
+      // 9.3 未开 RE 时 IRQ 保持 0; 写 CONTROL=1 开启 RE 后 IRQ 立刻拉高且 RI=1
+      check_eq({31'd0, ps2_irq}, 32'd0, "ps2_irq_masked");
+      ps2_mmio_wr(32'h04, 32'h0000_0001, 4'b0001);
+      repeat (2) @(posedge sys_clk);
+      check_eq({31'd0, ps2_irq}, 32'd1, "ps2_irq_active");
+      ps2_mmio_rd(32'h04, rd_val);
+      check_eq(rd_val & 32'h0000_0501, 32'h0000_0101, "ps2_ctrl_re_ri");
+
+      // 9.4 严格按 Linux altera_ps2.c 契约读取: RAVAIL[31:16] 必须为弹出前余量 (>=1), RVALID[15]=1
+      ps2_mmio_rd(32'h00, rd_val); check_eq(rd_val, 32'h0004_801C, "ps2_rx_byte0_1C");
+      ps2_mmio_rd(32'h00, rd_val); check_eq(rd_val, 32'h0003_80F0, "ps2_rx_byte1_F0");
+      ps2_mmio_rd(32'h00, rd_val); check_eq(rd_val, 32'h0002_801C, "ps2_rx_byte2_1C");
+      ps2_mmio_rd(32'h00, rd_val); check_eq(rd_val, 32'h0001_805A, "ps2_rx_byte3_5A");
+      ps2_mmio_rd(32'h00, rd_val); check_eq(rd_val, 32'h0000_0000, "ps2_rx_empty");
+      repeat (2) @(posedge sys_clk);
+      check_eq({31'd0, ps2_irq}, 32'd0, "ps2_irq_cleared_on_drain");
+
+      // 9.5 主机发送 TX (0xED 设置键盘 LED) + 设备正常 ACK -> 校验字节、奇校验、停止位与 CE=0
+      fork
+        begin
+          ps2_mmio_wr(32'h00, 32'h0000_00ED, 4'b0001);
+        end
+        begin
+          ps2_dev_recv_host(1'b1, tx_cap, tx_par_ok, tx_stop_ok);
+        end
+      join
+      check_eq({24'd0, tx_cap},     32'h0000_00ED, "ps2_tx_byte_ED");
+      check_eq({31'd0, tx_par_ok},  32'd1,         "ps2_tx_parity_ok");
+      check_eq({31'd0, tx_stop_ok}, 32'd1,         "ps2_tx_stop_ok");
+      ps2_mmio_rd(32'h04, rd_val);
+      check_eq({31'd0, rd_val[10]}, 32'd0,         "ps2_tx_ack_ce0");
+      check_eq({31'd0, rd_val[9]},  32'd0,         "ps2_tx_idle_after_ack");
+
+      // 9.6 主机发送 TX (0xFF 复位) + 设备 NACK -> 校验 CE[10]=1 且写 CONTROL 后清零
+      fork
+        begin
+          ps2_mmio_wr(32'h00, 32'h0000_00FF, 4'b0001);
+        end
+        begin
+          ps2_dev_recv_host(1'b0, tx_cap, tx_par_ok, tx_stop_ok);
+        end
+      join
+      check_eq({24'd0, tx_cap},     32'h0000_00FF, "ps2_tx_byte_FF");
+      ps2_mmio_rd(32'h04, rd_val);
+      check_eq({31'd0, rd_val[10]}, 32'd1,         "ps2_tx_nack_ce1");
+      ps2_mmio_wr(32'h04, 32'h0000_0000, 4'b0001);
+      ps2_mmio_rd(32'h04, rd_val);
+      check_eq({31'd0, rd_val[10]}, 32'd0,         "ps2_tx_ce_cleared");
+    end
+
+    // ------------------------------------------------------------------------
+    // Test 10: 8-Digit 7-Segment Hardware Monitor (实时 PC 默认显示 vs 软件接管 + 小数点/消隐)
+    // ------------------------------------------------------------------------
+    $display("[stage2] 10/10 Testing seven_seg (hardware live PC vs software override + DP/blank)...");
+    begin : seg_test_blk
+      reg [7:0] seen_an;
+      reg [6:0] cap_cat [0:7];
+      reg       cap_dp  [0:7];
+      integer   sc, di;
+
+      // 10.1 硬件默认模式 (seg_sw_en=0): 显示 hw_pc_tb = 32'h8000_1234, DP 在第 4 位 (XXXX.XXXX)
+      seen_an = 8'd0;
+      for (sc = 0; sc < 40; sc = sc + 1) begin
+        @(posedge sys_clk);
+        for (di = 0; di < 8; di = di + 1) begin
+          if (seg_an_tb == ~(8'h01 << di)) begin
+            seen_an[di] = 1'b1;
+            cap_cat[di] = seg_cathode_tb;
+            cap_dp[di]  = seg_dp_tb;
+          end
+        end
+      end
+      check_eq({24'd0, seen_an},    32'h0000_00FF,    "seg_hw_all8_scanned");
+      check_eq({25'd0, cap_cat[0]}, 32'b001_1001,     "seg_hw_d0_4");
+      check_eq({25'd0, cap_cat[1]}, 32'b011_0000,     "seg_hw_d1_3");
+      check_eq({25'd0, cap_cat[2]}, 32'b010_0100,     "seg_hw_d2_2");
+      check_eq({25'd0, cap_cat[3]}, 32'b111_1001,     "seg_hw_d3_1");
+      check_eq({25'd0, cap_cat[4]}, 32'b100_0000,     "seg_hw_d4_0");
+      check_eq({25'd0, cap_cat[7]}, 32'b000_0000,     "seg_hw_d7_8");
+      check_eq({31'd0, cap_dp[4]},  32'd0,            "seg_hw_dp4_on");
+      check_eq({31'd0, cap_dp[0]},  32'd1,            "seg_hw_dp0_off");
+
+      // 10.2 软件接管模式: 写 SEG_VAL=0xDEAD_BEEF, SEG_CTRL={blank=8'h02, dp=8'h81, sw_en=1}
+      gpio_mmio_wr(32'h0C, 32'hDEAD_BEEF, 4'b1111);
+      gpio_mmio_wr(32'h10, 32'h0002_8101, 4'b1111);
+      gpio_mmio_rd(32'h0C, rd_val); check_eq(rd_val, 32'hDEAD_BEEF, "seg_val_rdback");
+      gpio_mmio_rd(32'h10, rd_val); check_eq(rd_val, 32'h0002_8101, "seg_ctrl_rdback");
+
+      seen_an = 8'd0;
+      for (sc = 0; sc < 40; sc = sc + 1) begin
+        @(posedge sys_clk);
+        for (di = 0; di < 8; di = di + 1) begin
+          if (seg_an_tb == ~(8'h01 << di)) begin
+            seen_an[di] = 1'b1;
+            cap_cat[di] = seg_cathode_tb;
+            cap_dp[di]  = seg_dp_tb;
+          end
+        end
+      end
+      check_eq({24'd0, seen_an},    32'h0000_00FF,    "seg_sw_all8_scanned");
+      check_eq({25'd0, cap_cat[0]}, 32'b000_1110,     "seg_sw_d0_F");
+      check_eq({25'd0, cap_cat[1]}, 32'b111_1111,     "seg_sw_d1_blank");
+      check_eq({25'd0, cap_cat[2]}, 32'b000_0110,     "seg_sw_d2_E");
+      check_eq({25'd0, cap_cat[3]}, 32'b000_0011,     "seg_sw_d3_B");
+      check_eq({25'd0, cap_cat[4]}, 32'b010_0001,     "seg_sw_d4_D");
+      check_eq({25'd0, cap_cat[5]}, 32'b000_1000,     "seg_sw_d5_A");
+      check_eq({25'd0, cap_cat[7]}, 32'b010_0001,     "seg_sw_d7_D");
+      check_eq({31'd0, cap_dp[0]},  32'd0,            "seg_sw_dp0_on");
+      check_eq({31'd0, cap_dp[7]},  32'd0,            "seg_sw_dp7_on");
+      check_eq({31'd0, cap_dp[4]},  32'd1,            "seg_sw_dp4_off");
+    end
+
     if (fail_cnt == 0) begin
       $display("=================================================");
-      $display("  Stage 2 Peripherals (SPI/VGA/DMA/GPIO/OV5640+DMA/MIG) PASS");
+      $display("  Stage 2 Peripherals (SPI/VGA/DMA/GPIO29/PS2/7SEG/OV5640+DMA/MIG) PASS");
       $display("  RESULT : PASS");
     end
     else begin

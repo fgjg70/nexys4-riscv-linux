@@ -52,6 +52,8 @@ RTL_SRCS := \
 	$(ROOT)/rtl/periph/uart_16550.v \
 	$(ROOT)/rtl/periph/spi_master.v \
 	$(ROOT)/rtl/periph/gpio_mmio.v \
+	$(ROOT)/rtl/periph/ps2_kbd.v \
+	$(ROOT)/rtl/periph/seven_seg.v \
 	$(ROOT)/rtl/video/vga_ctrl.v \
 	$(ROOT)/rtl/camera/ov5640_sccb.v \
 	$(ROOT)/rtl/camera/ov5640_capture.v \

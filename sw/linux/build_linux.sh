@@ -66,6 +66,10 @@ fi
 if [ -b /dev/mmcblk0p3 ]; then
   echo "[SD] Swap partition detected: /dev/mmcblk0p3 (run: mkswap /dev/mmcblk0p3 && swapon /dev/mmcblk0p3)"
 fi
+# 独立桌面模式: 在 VGA+USB 键盘 (/dev/tty1) 后台拉起独立交互 Shell，同时保留 UART 控制台
+if [ -c /dev/tty1 ]; then
+  setsid /bin/sh </dev/tty1 >/dev/tty1 2>&1 &
+fi
 exec /bin/sh
 EOF
 chmod +x "$WORK_DIR/rootfs/init"

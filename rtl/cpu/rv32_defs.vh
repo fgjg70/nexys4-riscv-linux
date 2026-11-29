@@ -227,7 +227,8 @@
 //   0x1000_1000 .. 0x1000_1FFF : SPI microSD 控制器 (预留)
 //   0x1000_2000 .. 0x1000_2FFF : VGA 640x480 控制寄存器 + DDR2 Read DMA 基址
 //   0x1000_3000 .. 0x1000_3FFF : JA+JB Pmod OV5640 控制寄存器
-//   0x1000_4000 .. 0x1000_4FFF : 板载 GPIO (LED[15:0] + SW[7:0], brcm,bcm6345-gpio)
+//   0x1000_4000 .. 0x1000_4FFF : 板载 GPIO (LED[15:0]+SW[7:0]+BTN[4:0], brcm,bcm6345-gpio) + 7 段数码管
+//   0x1000_5000 .. 0x1000_5FFF : USB-HID -> PS/2 键盘控制器 (altr,ps2-1.0, PLIC Source 5)
 //   0x8000_0000 .. 0x87FF_FFFF : 128 MB DDR2 统一主存 (顶端 2 MB 为 DMA/VGA 非缓存帧缓冲)
 // ----------------------------------------------------------------------------
 `define SOC_ROM_BASE      32'h0000_1000
@@ -238,6 +239,7 @@
 `define SOC_VGA_BASE      32'h1000_2000
 `define SOC_CAM_BASE      32'h1000_3000
 `define SOC_GPIO_BASE     32'h1000_4000
+`define SOC_PS2_BASE      32'h1000_5000
 `define SOC_RAM_BASE      32'h8000_0000
 `define SOC_RAM_MASK      32'hF800_0000  // 匹配 0x8000_0000 .. 0x87FF_FFFF (128 MB)
 

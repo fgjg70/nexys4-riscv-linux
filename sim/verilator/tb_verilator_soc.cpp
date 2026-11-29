@@ -652,6 +652,8 @@ int main(int argc, char **argv) {
   top->cam_dma_ovf_tgl = 0;
   top->cam_dma_busy = 0;
   top->gpio_in = 0;
+  top->ps2_clk_i = 1;
+  top->ps2_dat_i = 1;
   top->ext_irq_in = 0;
 
   // 100 MHz 主频对应串口位周期 (Linux ns16550a 115200 -> 16*54 = 864 cycles)

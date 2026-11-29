@@ -26,7 +26,27 @@ module top_nexys4_ddr (
   input  wire        CPU_RESETN,
 
   input  wire [7:0]  SW,
+  input  wire        BTNC,
+  input  wire        BTNU,
+  input  wire        BTNL,
+  input  wire        BTNR,
+  input  wire        BTND,
   output wire [15:0] LED,
+
+  // 8 位七段数码管 (低有效)
+  output wire        CA,
+  output wire        CB,
+  output wire        CC,
+  output wire        CD,
+  output wire        CE,
+  output wire        CF,
+  output wire        CG,
+  output wire        DP,
+  output wire [7:0]  AN,
+
+  // USB-HID -> PS/2 键盘 (开漏双向, PIC24F 桥接)
+  inout  wire        PS2_CLK,
+  inout  wire        PS2_DATA,
 
   // USB-UART (NS16550A)
   input  wire        UART_TXD_IN,
@@ -339,12 +359,25 @@ module top_nexys4_ddr (
   assign CAM_SIOC   = cam_sio_c_raw ? 1'bz : 1'b0;
   assign CAM_SIOD   = cam_sio_d_oe  ? 1'b0 : 1'bz;
 
+  // ---- USB-HID -> PS/2 开漏三态 (XDC 内部 PULLUP + 板载上拉) ----
+  wire        ps2_clk_oe;
+  wire        ps2_dat_oe;
+  assign PS2_CLK  = ps2_clk_oe ? 1'b0 : 1'bz;
+  assign PS2_DATA = ps2_dat_oe ? 1'b0 : 1'bz;
+
   // ---- RV32IMA Linux-Ready SoC 核心 ----
   wire [31:0] dbg_pc;
   wire        dbg_illegal;
-  wire [23:0] gpio_out;
-  wire [23:0] gpio_oe;
+  wire [28:0] gpio_out;
+  wire [28:0] gpio_oe;
   wire [15:0] diag_led;
+  wire [6:0]  seg_cathode;
+  wire        seg_dp;
+  wire [7:0]  seg_an;
+
+  assign {CG, CF, CE, CD, CC, CB, CA} = seg_cathode;
+  assign DP = seg_dp;
+  assign AN = seg_an;
 
   rv32_soc #(
     .RESET_PC        (`SOC_ROM_BASE),
@@ -408,10 +441,17 @@ module top_nexys4_ddr (
     .cam_dma_last_buf  (cam_dma_last_buf),
     .cam_dma_ovf_tgl   (cam_dma_ovf_tgl),
     .cam_dma_busy      (cam_dma_busy),
-    .gpio_in           ({SW, diag_led}),
+    .gpio_in           ({BTND, BTNR, BTNL, BTNU, BTNC, SW, diag_led}),
     .gpio_out          (gpio_out),
     .gpio_oe           (gpio_oe),
-    .ext_irq_in        (3'd0),
+    .ps2_clk_i         (PS2_CLK),
+    .ps2_clk_oe        (ps2_clk_oe),
+    .ps2_dat_i         (PS2_DATA),
+    .ps2_dat_oe        (ps2_dat_oe),
+    .seg_cathode       (seg_cathode),
+    .seg_dp            (seg_dp),
+    .seg_an            (seg_an),
+    .ext_irq_in        (2'd0),
     .dbg_pc            (dbg_pc),
     .dbg_id_pc         (),
     .dbg_instr         (),

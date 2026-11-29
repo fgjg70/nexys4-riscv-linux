@@ -139,7 +139,15 @@
 			native-endian;
 			gpio-controller;
 			#gpio-cells = <2>;
-			ngpios = <24>;
+			ngpios = <29>;
+			status = "okay";
+		};
+
+		ps2_0: ps2@10005000 {
+			compatible = "altr,ps2-1.0";
+			reg = <0x10005000 0x00000010>;
+			interrupt-parent = <&plic0>;
+			interrupts = <5>;
 			status = "okay";
 		};
 	};

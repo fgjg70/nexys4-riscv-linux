@@ -21,6 +21,35 @@ set_property -dict { PACKAGE_PIN T18   IOSTANDARD LVCMOS33 } [get_ports { SW[5] 
 set_property -dict { PACKAGE_PIN U18   IOSTANDARD LVCMOS33 } [get_ports { SW[6] }];
 set_property -dict { PACKAGE_PIN R13   IOSTANDARD LVCMOS33 } [get_ports { SW[7] }];
 
+## 5 向用户按键 (高有效, GPIO 24..28: BTNC/U/L/R/D)
+set_property -dict { PACKAGE_PIN N17   IOSTANDARD LVCMOS33 } [get_ports { BTNC }];
+set_property -dict { PACKAGE_PIN M18   IOSTANDARD LVCMOS33 } [get_ports { BTNU }];
+set_property -dict { PACKAGE_PIN P17   IOSTANDARD LVCMOS33 } [get_ports { BTNL }];
+set_property -dict { PACKAGE_PIN M17   IOSTANDARD LVCMOS33 } [get_ports { BTNR }];
+set_property -dict { PACKAGE_PIN P18   IOSTANDARD LVCMOS33 } [get_ports { BTND }];
+
+## 8 位七段数码管 (共阳极, 阴极与位选均低有效)
+set_property -dict { PACKAGE_PIN T10   IOSTANDARD LVCMOS33 } [get_ports { CA }];
+set_property -dict { PACKAGE_PIN R10   IOSTANDARD LVCMOS33 } [get_ports { CB }];
+set_property -dict { PACKAGE_PIN K16   IOSTANDARD LVCMOS33 } [get_ports { CC }];
+set_property -dict { PACKAGE_PIN K13   IOSTANDARD LVCMOS33 } [get_ports { CD }];
+set_property -dict { PACKAGE_PIN P15   IOSTANDARD LVCMOS33 } [get_ports { CE }];
+set_property -dict { PACKAGE_PIN T11   IOSTANDARD LVCMOS33 } [get_ports { CF }];
+set_property -dict { PACKAGE_PIN L18   IOSTANDARD LVCMOS33 } [get_ports { CG }];
+set_property -dict { PACKAGE_PIN H15   IOSTANDARD LVCMOS33 } [get_ports { DP }];
+set_property -dict { PACKAGE_PIN J17   IOSTANDARD LVCMOS33 } [get_ports { AN[0] }];
+set_property -dict { PACKAGE_PIN J18   IOSTANDARD LVCMOS33 } [get_ports { AN[1] }];
+set_property -dict { PACKAGE_PIN T9    IOSTANDARD LVCMOS33 } [get_ports { AN[2] }];
+set_property -dict { PACKAGE_PIN J14   IOSTANDARD LVCMOS33 } [get_ports { AN[3] }];
+set_property -dict { PACKAGE_PIN P14   IOSTANDARD LVCMOS33 } [get_ports { AN[4] }];
+set_property -dict { PACKAGE_PIN T14   IOSTANDARD LVCMOS33 } [get_ports { AN[5] }];
+set_property -dict { PACKAGE_PIN K2    IOSTANDARD LVCMOS33 } [get_ports { AN[6] }];
+set_property -dict { PACKAGE_PIN U13   IOSTANDARD LVCMOS33 } [get_ports { AN[7] }];
+
+## USB-HID -> PS/2 键盘接口 (板载 PIC24F 桥接, 开漏双向 + 内部上拉)
+set_property -dict { PACKAGE_PIN F4    IOSTANDARD LVCMOS33 PULLUP TRUE } [get_ports { PS2_CLK }];
+set_property -dict { PACKAGE_PIN B2    IOSTANDARD LVCMOS33 PULLUP TRUE } [get_ports { PS2_DATA }];
+
 ## 状态指示 LED[15:0]
 set_property -dict { PACKAGE_PIN H17   IOSTANDARD LVCMOS33 } [get_ports { LED[0] }];
 set_property -dict { PACKAGE_PIN K15   IOSTANDARD LVCMOS33 } [get_ports { LED[1] }];
@@ -96,9 +125,9 @@ set_property SLEW SLOW [get_ports { VGA_R[*] VGA_G[*] VGA_B[*] VGA_HS VGA_VS CAM
 create_clock -add -name cam_pclk_pin -period 20.833 [get_ports { CAM_PCLK }];
 set_property CLOCK_DEDICATED_ROUTE FALSE [get_nets -quiet CAM_PCLK_IBUF];
 
-## 低速异步外设与指示 IO 假路径 (复位/按键/开关/LED/串口/SCCB/SD 均已由 2-FF 同步器或低速协议保护)
-set_false_path -from [get_ports { CPU_RESETN SW[*] UART_TXD_IN SD_CD SD_DAT[0] CAM_VSYNC CAM_HREF CAM_D[*] CAM_SIOD }];
-set_false_path -to   [get_ports { LED[*] UART_RXD_OUT SD_RESET SD_SCK SD_CMD SD_DAT[1] SD_DAT[2] SD_DAT[3] CAM_SIOC CAM_SIOD CAM_RST_N CAM_PWDN }];
+## 低速异步外设与指示 IO 假路径 (复位/按键/开关/LED/数码管/PS2/串口/SCCB/SD 均已由 2-FF 同步器或低速协议保护)
+set_false_path -from [get_ports { CPU_RESETN SW[*] BTNC BTNU BTNL BTNR BTND PS2_CLK PS2_DATA UART_TXD_IN SD_CD SD_DAT[0] CAM_VSYNC CAM_HREF CAM_D[*] CAM_SIOD }];
+set_false_path -to   [get_ports { LED[*] CA CB CC CD CE CF CG DP AN[*] PS2_CLK PS2_DATA UART_RXD_OUT SD_RESET SD_SCK SD_CMD SD_DAT[1] SD_DAT[2] SD_DAT[3] CAM_SIOC CAM_SIOD CAM_RST_N CAM_PWDN }];
 
 ## 跨时钟域异步组约束 (所有 CDC 均已由 ASYNC_REG 2-FF 同步器或格雷码 async_fifo 保护)
 ## Round 4: clk_100m (SoC)、clk_25m (VGA)、ui_clk (MIG 75 MHz) 与 cam_pclk_pin 彼此独立异步
