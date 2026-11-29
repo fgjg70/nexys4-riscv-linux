@@ -21,6 +21,7 @@ JOBS="${JOBS:-$(nproc)}"
 OPENSBI_VER="${OPENSBI_VER:-v1.5.1}"
 LINUX_VER="${LINUX_VER:-v6.6.60}"
 BUSYBOX_VER="${BUSYBOX_VER:-1_36_1}"
+ENABLE_SHECC="${ENABLE_SHECC:-1}"
 ROOTFS_MB="${ROOTFS_MB:-64}"
 SWAP_MB="${SWAP_MB:-256}"
 
@@ -41,11 +42,34 @@ make -C busybox ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" \
   EXTRA_CFLAGS="-march=rv32ima_zicsr_zifencei -mabi=ilp32" -j"$JOBS"
 make -C busybox ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" CONFIG_PREFIX="$WORK_DIR/rootfs" install
 
-mkdir -p "$WORK_DIR/rootfs"/{dev,proc,sys,tmp,etc,mnt,root,usr/bin}
+mkdir -p "$WORK_DIR/rootfs"/{dev,proc,sys,tmp,etc,mnt,root,root/examples,usr/bin}
 "${CROSS_COMPILE}gcc" -O2 -static -march=rv32ima_zicsr_zifencei -mabi=ilp32 \
   -o "$WORK_DIR/rootfs/usr/bin/ov5640_demo" "$SCRIPT_DIR/ov5640_demo.c"
 "${CROSS_COMPILE}gcc" -O2 -static -march=rv32ima_zicsr_zifencei -mabi=ilp32 \
   -o "$WORK_DIR/rootfs/usr/bin/nx4_bench" "$SCRIPT_DIR/../bench/nx4_bench.c"
+"${CROSS_COMPILE}gcc" -O2 -static -march=rv32ima_zicsr_zifencei -mabi=ilp32 \
+  -I "$SCRIPT_DIR/../sdk" \
+  -o "$WORK_DIR/rootfs/usr/bin/nx4_board_demo" "$SCRIPT_DIR/../sdk/nx4_board_demo.c"
+cp "$SCRIPT_DIR/../sdk/examples/"*.c "$WORK_DIR/rootfs/root/examples/"
+
+if [ "$ENABLE_SHECC" = "1" ]; then
+  echo "=== [2b/6] Build On-Board Self-Hosted RV32IM C Compiler (shecc -> /usr/bin/cc) ==="
+  if [ ! -d shecc ]; then
+    git clone --depth 1 https://github.com/sysprog21/shecc.git
+  fi
+  make -C shecc config ARCH=riscv DYNLINK=0 USE_QEMU=0
+  # Nexys 4 DDR 硬件为纯 RV32IMA 软浮点 (ILP32, EF_RISCV_FLOAT_ABI_SOFT = 0x0)
+  sed -i 's/#define ELF_FLAGS 0x4/#define ELF_FLAGS 0x0/' shecc/config
+  make -C shecc out/libc.inc ARCH=riscv DYNLINK=0 USE_QEMU=0
+  (
+    cd shecc
+    "${CROSS_COMPILE}gcc" -O2 -static -std=c99 -fwrapv \
+      -march=rv32ima_zicsr_zifencei -mabi=ilp32 \
+      -o "$WORK_DIR/rootfs/usr/bin/shecc" src/main.c
+  )
+  ln -sf shecc "$WORK_DIR/rootfs/usr/bin/cc"
+fi
+
 cat > "$WORK_DIR/rootfs/init" <<'EOF'
 #!/bin/sh
 mount -t proc none /proc
@@ -66,6 +90,10 @@ fi
 if [ -b /dev/mmcblk0p3 ]; then
   echo "[SD] Swap partition detected: /dev/mmcblk0p3 (run: mkswap /dev/mmcblk0p3 && swapon /dev/mmcblk0p3)"
 fi
+if [ -x /usr/bin/cc ]; then
+  echo "[C]  Self-hosted RV32IM C compiler ready: cc -o hello /root/examples/hello.c && ./hello"
+fi
+echo "[UI] Board demos ready: nx4_board_demo | ov5640_demo | nx4_bench"
 # 独立桌面模式: 在 VGA+USB 键盘 (/dev/tty1) 后台拉起独立交互 Shell，同时保留 UART 控制台
 if [ -c /dev/tty1 ]; then
   setsid /bin/sh </dev/tty1 >/dev/tty1 2>&1 &

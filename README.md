@@ -25,7 +25,8 @@ digital/
 │   ├── bench/        # 周期精确 RV32IMA 硬件基准（build_bench.py, 零 GCC）+ 板载 Linux 综合跑分工具（nx4_bench.c -> /usr/bin/nx4_bench）
 │   ├── board_bist/   # 实板硬件上电自检 BootROM（board_bist.hex）
 │   ├── bootrom_linux/# 16 KB Linux 启动加载器（v2.2：sifive,spi0 8B FIFO 突发 + MBR/LBA1 回退 + VGA FB 自动使能 + USB-UART NX4U + send_uart.py）
-│   ├── linux/        # 标准 Sv32 / nommu 设备树（含 sifive,spi0 + simple-framebuffer + gpio-mmio）、Linux defconfig、OV5640 预览/拍照工具（ov5640_demo.c）、MBR+LBA1 SD 打包器与构建脚本
+│   ├── linux/        # 标准 Sv32 / nommu 设备树（含 sifive,spi0 + simple-framebuffer + gpio-mmio + altr,ps2-1.0）、Linux defconfig、OV5640 预览/拍照工具（ov5640_demo.c）、MBR+LBA1 SD 打包器与一键构建脚本（集成板载自托管 C 编译器 shecc）
+│   ├── sdk/          # 统一板级 C 硬件外设 SDK（nx4_soc.h 支持 Linux/裸机双模）、VGA+GPIO+数码管交互仪表盘（nx4_board_demo.c）与板载自托管 C 范例（examples/）
 │   └── soc_test/     # 统一主存 SoC 端到端 C 验证固件
 ├── tools/            # 回归脚本（verify.py）、汇编器（asm.py，支持 S-CSR/sret/sfence.vma）、ELF/HEX 转换工具
 └── docs/             # 架构规划与实测记录（ARCHITECTURE.md）、五轮优化签核（AUDIT_OPTIMIZATION.md）与迁移溯源（MIGRATION-NOTES.md）
