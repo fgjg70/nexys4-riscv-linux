@@ -42,7 +42,7 @@ int read_pin_val(int gpio_num)
 
 int main()
 {
-    int base = 483; /* 默认回退值，自动尝试从 /sys/class/gpio/gpiochip0/base 读取 */
+    int base = 483; /* Linux 6.6 ARCH_NR_GPIOS=512 (512-29=483); 兼容 1024-29=995 与 0 */
     char num_str[16];
     char dir_path[64];
     char val_path[64];
@@ -50,7 +50,11 @@ int main()
     FILE *f;
     int i;
 
-    f = fopen("/sys/class/gpio/gpiochip0/base", "r");
+    f = fopen("/sys/class/gpio/gpiochip483/base", "r");
+    if (!f)
+        f = fopen("/sys/class/gpio/gpiochip995/base", "r");
+    if (!f)
+        f = fopen("/sys/class/gpio/gpiochip0/base", "r");
     if (f) {
         int n = fread(buf, 1, 12, f);
         fclose(f);

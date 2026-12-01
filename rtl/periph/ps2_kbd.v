@@ -29,7 +29,7 @@
 
 module ps2_kbd #(
   parameter INHIBIT_CYCLES    = 10500,    // 105 us @ 100 MHz (PS/2 规范要求 >= 100 us)
-  parameter TIMEOUT_CYCLES    = 1000000,  // 10 ms @ 100 MHz TX 看门狗
+  parameter TIMEOUT_CYCLES    = 2000000,  // 20 ms @ 100 MHz TX 看门狗 (兼容 PIC24F USB-HID->PS/2 桥响应裕量)
   parameter RX_TIMEOUT_CYCLES = 50000     // 500 us @ 100 MHz RX 帧间防卡死看门狗
 )(
   input  wire        clk,
@@ -104,7 +104,7 @@ module ps2_kbd #(
   reg [2:0]  state;
   reg [8:0]  tx_shift;    // {odd_parity, data[7:0]}
   reg [3:0]  tx_bit_cnt;
-  reg [20:0] timer;
+  reg [21:0] timer;
 
   wire       do_req    = req && !ack;
   wire       off_data  = (addr[7:2] == 6'd0);
@@ -167,7 +167,7 @@ module ps2_kbd #(
       state       <= ST_IDLE;
       tx_shift    <= 9'd0;
       tx_bit_cnt  <= 4'd0;
-      timer       <= 21'd0;
+      timer       <= 22'd0;
       ps2_clk_oe  <= 1'b0;
       ps2_dat_oe  <= 1'b0;
     end
@@ -254,7 +254,7 @@ module ps2_kbd #(
             tx_shift   <= {tx_head_par, tx_head_byte};
             ps2_clk_oe <= 1'b1;
             ps2_dat_oe <= 1'b0;
-            timer      <= INHIBIT_CYCLES[20:0];
+            timer      <= INHIBIT_CYCLES[21:0];
             state      <= ST_TX_INHIBIT;
           end
           else if (clk_fall) begin
@@ -300,26 +300,26 @@ module ps2_kbd #(
         ST_TX_INHIBIT: begin
           ps2_clk_oe <= 1'b1;
           ps2_dat_oe <= 1'b0;
-          if (timer == 21'd0) begin
+          if (timer == 22'd0) begin
             ps2_dat_oe <= 1'b1; // 拉低 DATA 作为 Start bit = 0
-            timer      <= START_HOLD_CYCLES[20:0];
+            timer      <= START_HOLD_CYCLES[21:0];
             state      <= ST_TX_START;
           end
           else begin
-            timer <= timer - 21'd1;
+            timer <= timer - 22'd1;
           end
         end
 
         ST_TX_START: begin
           ps2_clk_oe <= 1'b1;
           ps2_dat_oe <= 1'b1;
-          if (timer == 21'd0) begin
+          if (timer == 22'd0) begin
             ps2_clk_oe <= 1'b0; // 释放 CLK (Request-to-Send)
-            timer      <= TIMEOUT_CYCLES[20:0];
+            timer      <= TIMEOUT_CYCLES[21:0];
             state      <= ST_TX_WAIT_CLK_HI;
           end
           else begin
-            timer <= timer - 21'd1;
+            timer <= timer - 22'd1;
           end
         end
 
@@ -328,23 +328,23 @@ module ps2_kbd #(
           ps2_dat_oe <= 1'b1;
           if (clk_f == 1'b1) begin
             tx_bit_cnt <= 4'd0;
-            timer      <= TIMEOUT_CYCLES[20:0];
+            timer      <= TIMEOUT_CYCLES[21:0];
             state      <= ST_TX_SHIFT;
           end
-          else if (timer == 21'd0) begin
+          else if (timer == 22'd0) begin
             ce_flag    <= 1'b1;
             ps2_dat_oe <= 1'b0;
             state      <= ST_IDLE;
           end
           else begin
-            timer <= timer - 21'd1;
+            timer <= timer - 22'd1;
           end
         end
 
         ST_TX_SHIFT: begin
           ps2_clk_oe <= 1'b0;
           if (clk_fall) begin
-            timer <= TIMEOUT_CYCLES[20:0];
+            timer <= TIMEOUT_CYCLES[21:0];
             if (tx_bit_cnt < 4'd9) begin
               // 依次发送 D0..D7 与奇校验位 (开漏: bit=0 -> oe=1, bit=1 -> oe=0)
               ps2_dat_oe <= ~tx_shift[0];
@@ -357,13 +357,13 @@ module ps2_kbd #(
               state      <= ST_TX_ACK;
             end
           end
-          else if (timer == 21'd0) begin
+          else if (timer == 22'd0) begin
             ce_flag    <= 1'b1;
             ps2_dat_oe <= 1'b0;
             state      <= ST_IDLE;
           end
           else begin
-            timer <= timer - 21'd1;
+            timer <= timer - 22'd1;
           end
         end
 
@@ -375,15 +375,15 @@ module ps2_kbd #(
             if (dat_f != 1'b0) begin
               ce_flag <= 1'b1;
             end
-            timer <= TIMEOUT_CYCLES[20:0];
+            timer <= TIMEOUT_CYCLES[21:0];
             state <= ST_TX_RELEASE;
           end
-          else if (timer == 21'd0) begin
+          else if (timer == 22'd0) begin
             ce_flag <= 1'b1;
             state   <= ST_IDLE;
           end
           else begin
-            timer <= timer - 21'd1;
+            timer <= timer - 22'd1;
           end
         end
 
@@ -393,12 +393,12 @@ module ps2_kbd #(
           if (clk_f && dat_f) begin
             state <= ST_IDLE;
           end
-          else if (timer == 21'd0) begin
+          else if (timer == 22'd0) begin
             ce_flag <= 1'b1;
             state   <= ST_IDLE;
           end
           else begin
-            timer <= timer - 21'd1;
+            timer <= timer - 22'd1;
           end
         end
 

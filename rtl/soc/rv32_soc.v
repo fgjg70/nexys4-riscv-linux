@@ -6,7 +6,7 @@
 // ----------------------------------------------------------------------------
 // 组成:
 //   - rv32_cpu       : 单发射 RV32IMA + Zicsr + Zicntr + Zifencei + WFI
-//   - icache / dcache: 4 KB VIPT 安全缓存 (BRAM 推断 + FENCE.I 清洗 + MMIO 旁路)
+//   - icache / dcache: 8 KB 2 路 VIPT 物理标签安全缓存 (+256 B L0D, BRAM 推断 + FENCE.I 清洗 + MMIO 旁路)
 //   - soc_bus        : D-Cache/I-Cache 统一总线仲裁与地址译码
 //   - bootrom        : 16 KB 片上引导 ROM (0x0000_1000 -> 0x8000_0000)
 //   - clint          : 标准 SiFive CLINT (0x0200_0000)
@@ -632,7 +632,7 @@ module rv32_soc #(
 
   ps2_kbd #(
     .INHIBIT_CYCLES    ((CLK_HZ / 10000) + 500),
-    .TIMEOUT_CYCLES    (CLK_HZ / 100),
+    .TIMEOUT_CYCLES    (CLK_HZ / 50),
     .RX_TIMEOUT_CYCLES (CLK_HZ / 2000)
   ) u_ps2 (
     .clk        (clk),

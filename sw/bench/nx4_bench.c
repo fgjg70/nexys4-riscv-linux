@@ -12,7 +12,10 @@
  *       -o nx4_bench sw/bench/nx4_bench.c
  * ============================================================================ */
 
+#define _POSIX_C_SOURCE 200809L
 #include <fcntl.h>
+#include <setjmp.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +23,12 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+static sigjmp_buf g_ill_jmp;
+static void on_sigill(int sig) {
+    (void)sig;
+    siglongjmp(g_ill_jmp, 1);
+}
 
 static uint64_t now_us(void) {
     struct timespec ts;
@@ -47,6 +56,25 @@ static inline uint64_t rdinstret64(void) {
     return ((uint64_t)hi1 << 32) | lo;
 }
 
+/* 探测 Linux 6.6+ 是否已放行 U-mode rdcycle/rdinstret (scounteren / perf_user_access=1)，
+ * 未放行时通过 SIGILL 捕获优雅降级为纯 clock_gettime 计时，避免进程崩溃 */
+static int probe_hw_counters(void) {
+    struct sigaction sa, old_sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_sigill;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGILL, &sa, &old_sa) != 0) return 0;
+
+    volatile int ok = 0;
+    if (sigsetjmp(g_ill_jmp, 1) == 0) {
+        (void)rdcycle64();
+        (void)rdinstret64();
+        ok = 1;
+    }
+    sigaction(SIGILL, &old_sa, NULL);
+    return ok;
+}
+
 /* 1) CoreMark 风格复合整数核心 (矩阵 + 链表 + CRC16) */
 static uint16_t crc16_u16(uint16_t d, uint16_t crc) {
     for (int i = 0; i < 16; ++i) {
@@ -68,9 +96,10 @@ static void bench_cpu(int iters) {
         B[i] = (i * 11 + 5) & 0xFF;
     }
 
+    int hw_cnt = probe_hw_counters();
     uint64_t t0 = now_us();
-    uint64_t c0 = rdcycle64();
-    uint64_t i0 = rdinstret64();
+    uint64_t c0 = hw_cnt ? rdcycle64() : 0;
+    uint64_t i0 = hw_cnt ? rdinstret64() : 0;
 
     uint16_t crc = 0;
     for (int it = 0; it < iters; ++it) {
@@ -103,21 +132,26 @@ static void bench_cpu(int iters) {
         crc = crc16_u16((uint16_t)arr[64], crc);
     }
 
-    uint64_t i1 = rdinstret64() - i0;
-    uint64_t c1 = rdcycle64() - c0;
+    uint64_t i1 = hw_cnt ? (rdinstret64() - i0) : 0;
+    uint64_t c1 = hw_cnt ? (rdcycle64() - c0) : 0;
     uint64_t dt = now_us() - t0;
     if (dt == 0) dt = 1;
 
-    uint64_t ipc_x1000 = c1 ? (i1 * 1000ull / c1) : 0;
-    uint64_t mips_x10  = (i1 * 10ull) / dt;
     uint64_t score_x10 = ((uint64_t)iters * 10000000ull) / dt;
     printf("[1/4 CPU] iters=%d crc=0x%04x time=%llu.%03llu ms\n",
            iters, crc, (unsigned long long)(dt / 1000ull), (unsigned long long)(dt % 1000ull));
-    printf("          cycles=%llu instret=%llu IPC=%llu.%03llu effective=%llu.%llu MIPS (comp=%llu.%llu iter/s)\n",
-           (unsigned long long)c1, (unsigned long long)i1,
-           (unsigned long long)(ipc_x1000 / 1000ull), (unsigned long long)(ipc_x1000 % 1000ull),
-           (unsigned long long)(mips_x10 / 10ull), (unsigned long long)(mips_x10 % 10ull),
-           (unsigned long long)(score_x10 / 10ull), (unsigned long long)(score_x10 % 10ull));
+    if (hw_cnt) {
+        uint64_t ipc_x1000 = c1 ? (i1 * 1000ull / c1) : 0;
+        uint64_t mips_x10  = (i1 * 10ull) / dt;
+        printf("          cycles=%llu instret=%llu IPC=%llu.%03llu effective=%llu.%llu MIPS (comp=%llu.%llu iter/s)\n",
+               (unsigned long long)c1, (unsigned long long)i1,
+               (unsigned long long)(ipc_x1000 / 1000ull), (unsigned long long)(ipc_x1000 % 1000ull),
+               (unsigned long long)(mips_x10 / 10ull), (unsigned long long)(mips_x10 % 10ull),
+               (unsigned long long)(score_x10 / 10ull), (unsigned long long)(score_x10 % 10ull));
+    } else {
+        printf("          cycles=N/A (echo 1 > /proc/sys/kernel/perf_user_access for IPC/MIPS, comp=%llu.%llu iter/s)\n",
+               (unsigned long long)(score_x10 / 10ull), (unsigned long long)(score_x10 % 10ull));
+    }
 }
 
 /* 2) 128 MB DDR2 顺序写/读带宽测试 (4 MiB) */

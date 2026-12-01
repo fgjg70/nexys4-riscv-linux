@@ -221,6 +221,19 @@ static int test_rv32ma(void) {
     );
     if (lr_val != 999u || sc_fail != 1u || *slot != 1234u) return 34;
 
+    /* 同址 AMOADD.W 必须使 LR.W 预约失效 -> 随后的 SC.W 必须失败 (rd=1) */
+    uint32_t amo_old_v = 0;
+    sc_fail = 0;
+    __asm__ volatile (
+        "lr.w     %0, (%3)\n"
+        "amoadd.w %1, %4, (%3)\n"
+        "sc.w     %2, %5, (%3)\n"
+        : "=&r"(lr_val), "=&r"(amo_old_v), "=&r"(sc_fail)
+        : "r"(slot), "r"(6u), "r"(7777u)
+        : "memory"
+    );
+    if (lr_val != 1234u || amo_old_v != 1234u || sc_fail != 1u || *slot != 1240u) return 36;
+
     /* MUL / DIV 紧跟必然 D-Cache 缺失的冷地址 LW，定向压测 md_done && lsu_stall 重叠 */
     volatile uint32_t *cold = (volatile uint32_t *)(SCRATCH_BUF_ADDR + 0x3800u);
     *cold = 42u;
@@ -364,6 +377,28 @@ static int test_bus_faults(void) {
         : "memory"
     );
     if (g_exc_count != 4u || g_last_cause != 7u || g_last_tval != bad_addr) return 64;
+
+    /* 失败 SC.W (无预约) 访问未映射地址: 免读相不发起任何总线事务 -> rd=1 且绝不触发异常 */
+    uint32_t sc_res = 0x55555555u;
+    __asm__ volatile (
+        "sc.w %0, %2, (%1)\n"
+        : "+r"(sc_res)
+        : "r"(bad_addr), "r"(0x12345678u)
+        : "memory"
+    );
+    if (sc_res != 1u || g_exc_count != 4u) return 65;
+
+    /* 命中预约的 SC.W 写只读 BootROM -> 精确报 Store/AMO Access Fault (mcause=7, mtval=rom_addr) */
+    uint32_t rom_word = 0;
+    sc_res = 0x55555555u;
+    __asm__ volatile (
+        "lr.w %0, (%2)\n"
+        "sc.w %1, %3, (%2)\n"
+        : "=&r"(rom_word), "+r"(sc_res)
+        : "r"(rom_addr), "r"(0xCAFEBABEu)
+        : "memory"
+    );
+    if (g_exc_count != 5u || g_last_cause != 7u || g_last_tval != rom_addr || sc_res != 0x55555555u) return 66;
     return 0;
 }
 

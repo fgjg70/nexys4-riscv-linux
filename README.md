@@ -2,7 +2,7 @@
 
 > **目标平台**：Digilent **Nexys 4 DDR**（Artix-7 `xc7a100tcsg324-1`，128 MB DDR2 `MT47H64M16HR-25E`，100 MHz 主时钟 `E3`）
 > **外设组合**：板载 12-bit VGA（640×480@60 Hz RGB444）+ **USB-HID → PS/2 键盘（`altr,ps2-1.0`）**+ **8 位七段数码管硬件监视器** + **5 向按键 / 8 拨码 / 16 LED（29-bit `gpio-mmio`）** + 双 Pmod（`JA + JB`）OV5640 摄像头 + USB-UART（NS16550A）+ microSD（SPI Mode 0）+ 128 MB DDR2（MIG 7 Series）
-> **代码规范**：**全工程 100% 纯 Verilog-2001/2005（`.v` + `.vh`）**，零 `.sv` 文件、零 SystemVerilog 语法；回归脚本与 Vivado 综合严格不传 `-sv`/`--sv`。
+> **代码规范**：**主线工程（`rtl/`、`fpga/`、`sim/`）100% 纯 Verilog-2001/2005（`.v` + `.vh`）**，零 `.sv` 文件、零 SystemVerilog 语法；回归脚本与 Vivado 综合严格不传 `-sv`/`--sv`（`fpga_nexys_a7/` 为协作者独立参考移植目录）。
 > **核心策略**：**单发射高主频 RV32IMA 核**（含可选 `DIV_RADIX4` 基-4 除法宏），已完成 **路线 A（nommu Linux）→ 路线 B（M/S/U + Sv32 MMU + OpenSBI/标准 Linux 引导栈）** 全链路纯 Verilog 硬件与固件闭环。
 
 ---

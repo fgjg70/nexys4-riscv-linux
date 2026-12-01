@@ -110,7 +110,7 @@ module load_store_unit (
                                          : (req_write && (state != S_TAIL))
                       );
   assign dmem_re    = !req_cancel && (
-                        (state == S_IDLE) ? (req_read || amo_en)
+                        (state == S_IDLE) ? (req_read || (amo_en && !amo_sc))
                       : (state == S_HEAD) ? req_read
                       :                     1'b0
                       );
@@ -215,11 +215,13 @@ module load_store_unit (
 
       if ((state == S_IDLE) && amo_en) begin
         amo_active <= 1'b1;
-        amo_wait   <= 1'b1;
-        amo_phase  <= 1'b0;
+        // SC.W 免读相直入写相 (不发冗余读事务，失败时零总线访问且缩短 2 拍延迟)
+        amo_wait   <= amo_sc ? 1'b0 : 1'b1;
+        amo_phase  <= amo_sc ? 1'b1 : 1'b0;
         amo_addr_r <= head_addr;
         if (res_clear) begin
           res_valid <= 1'b0;
+          if (amo_sc) sc_ok_r <= 1'b0;
         end
         else if (amo_lr) begin
           res_valid <= 1'b1;
@@ -229,19 +231,26 @@ module load_store_unit (
           sc_ok_r   <= res_valid && (res_addr == head_addr[31:2]);
           res_valid <= 1'b0;
         end
+        else if (head_addr[31:2] == res_addr) begin
+          // 同字地址 AMO*.W 原子改写必须使既有 LR.W 预约失效
+          res_valid <= 1'b0;
+        end
       end
       else begin
         if ((state == S_IDLE) && needs_split) begin
           amo_addr_r <= head_addr + 32'd4;
         end
-        // Trap/MRET 或普通 store 写入同字地址时清除 LR/SC 预约
+        // Trap/MRET/SRET/SFENCE/SATP 或普通 store 写入同字地址时清除 LR/SC 预约
         if (res_clear || (req_write && !amo_en && dmem_we && (dmem_addr[31:2] == res_addr))) begin
           res_valid <= 1'b0;
         end
         if (state == S_AMO) begin
           if (amo_wait)        amo_wait   <= 1'b0;
           else if (!amo_phase) amo_phase  <= 1'b1;
-          else                 amo_active <= 1'b0;
+          else begin
+            amo_active <= 1'b0;
+            amo_phase  <= 1'b0;
+          end
         end
       end
 

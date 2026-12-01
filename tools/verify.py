@@ -6,9 +6,9 @@ Compiles strictly WITHOUT SystemVerilog flags (no `-sv` / `--sv`) to guarantee
 pure Verilog compliance across ModelSim and Vivado xsim.
 
 Usage:
-    python tools/verify.py                 # Default radix-2 RV32IMA regression (8 tests)
-    python tools/verify.py --radix4        # Same 8 tests with +define+DIV_RADIX4
-    python tools/verify.py --all-modes     # Run both radix-2 and DIV_RADIX4
+    python tools/verify.py                 # Default radix-2 RV32IMA regression (15 tests)
+    python tools/verify.py --radix4        # Same 15 tests with +define+DIV_RADIX4
+    python tools/verify.py --all-modes     # Run both radix-2 and DIV_RADIX4 (30 tests total)
     python tools/verify.py --sim msim      # Force ModelSim
     python tools/verify.py --sim xsim      # Force Vivado xsim
     python tools/verify.py --only tb_core_amo

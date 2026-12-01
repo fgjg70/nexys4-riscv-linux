@@ -89,6 +89,14 @@ zero_pt:
     li   t1, 0x200004C7
     sw   t1, 4(t0)
 
+    # L1[770] @ 0x8002_0C08: VA 0xC080_0000 -> 非叶 PTE 置位保留 A=1 (V=1, A=1 -> 0x2000_8441, 必报缺页)
+    li   t1, 0x20008441
+    sw   t1, 8(t0)
+
+    # L1[771] @ 0x8002_0C0C: VA 0xC0C0_0000 -> 非叶 PTE 置位保留 U=1 (V=1, U=1 -> 0x2000_8411, 必报缺页)
+    li   t1, 0x20008411
+    sw   t1, 12(t0)
+
     # 填写 L0 页表 @ 0x8002_1000:
     li   t0, 0x80021000
     # L0[0]: VA 0xC000_0000 -> PA 0x8003_0000 (V|R|W|A|D = 0xC7) => 0x2000_C0C7
@@ -321,6 +329,41 @@ s_enable_mmu:
     li   t4, 13
     bne  t3, t4, fail_30
 
+    # 非叶 L1 PTE 保留位 A=1 (0xC080_0000) 与 U=1 (0xC0C0_0000) -> 必报 Load Page Fault (13)
+    sw   zero, 8(s10)
+    li   t0, 0xC0800000
+    lw   t2, 0(t0)
+    lw   t3, 8(s10)
+    li   t4, 1
+    bne  t3, t4, fail_37
+    lw   t3, 0(s10)
+    li   t4, 13
+    bne  t3, t4, fail_38
+    lw   t3, 4(s10)
+    bne  t3, t0, fail_39
+
+    sw   zero, 8(s10)
+    li   t0, 0xC0C00000
+    lw   t2, 0(t0)
+    lw   t3, 8(s10)
+    li   t4, 1
+    bne  t3, t4, fail_40
+    lw   t3, 0(s10)
+    li   t4, 13
+    bne  t3, t4, fail_41
+
+    # SFENCE.VMA 必须清除既有 LR.W 预约 (防止跨地址空间误命中虚拟预约)
+    li   t0, 0xC0000000
+    lr.w t2, (t0)
+    sfence.vma
+    li   t4, 0xBAD0BEEF
+    sc.w t3, t4, (t0)
+    li   t2, 1
+    bne  t3, t2, fail_42
+    lw   t2, 0(t0)
+    li   t3, 0x76543210
+    bne  t2, t3, fail_43
+
     # ------------------------------------------------------------------------
     # [Test 7] S-mode 取指 U 页必报 Cause 12 (即使 SUM=1) + U-mode 虚拟执行
     # ------------------------------------------------------------------------
@@ -434,6 +477,20 @@ fail_34: li a0, 134
 fail_35: li a0, 135
          j  do_fail
 fail_36: li a0, 136
+         j  do_fail
+fail_37: li a0, 137
+         j  do_fail
+fail_38: li a0, 138
+         j  do_fail
+fail_39: li a0, 139
+         j  do_fail
+fail_40: li a0, 140
+         j  do_fail
+fail_41: li a0, 141
+         j  do_fail
+fail_42: li a0, 142
+         j  do_fail
+fail_43: li a0, 143
          j  do_fail
 fail_m:  li a0, 200
          j  do_fail

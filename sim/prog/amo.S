@@ -213,6 +213,34 @@
     li   t3, 0x11223344
     bne  t4, t3, fail16         # 0(t0) 不受影响
 
+    # -------- 17. LR(A) + 同址 AMOADD(A) + SC(A) -> 失败 (AMO 改写必须清预约) --------
+    lr.w t2, (t0)               # 预约 -> 0x90003000 (值 0x11223344)
+    li   t1, 1
+    amoadd.w t5, t1, (t0)       # 0x11223344 + 1 = 0x11223345, 并清除预约!
+    li   t1, 0xDEAD1234
+    sc.w t2, t1, (t0)           # 预约已失效 -> 必须失败 (rd = 1), 绝不覆盖 0x11223345
+    li   t3, 1
+    bne  t2, t3, fail17
+    lw   t4, 0(t0)
+    li   t3, 0x11223345
+    bne  t4, t3, fail17
+
+    # -------- 18. 背靠背 LR(A) -> SC(A) -> LW(A) 与紧随失败 SC (验证免读相 SC.W 写回/旁路) --------
+    li   t1, 0x2468ACE0
+    lr.w t5, (t0)               # 读旧值 0x11223345 并预约 0(t0)
+    sc.w t2, t1, (t0)           # 免读相直入写相 -> 成功 (rd=0)
+    lw   t4, 0(t0)              # 紧跟读回新值 0x2468ACE0
+    li   t3, 0x11223345
+    bne  t5, t3, fail18
+    bnez t2, fail18
+    bne  t4, t1, fail18
+    li   t3, 0x5555AAAA
+    sc.w t2, t3, (t0)           # 无预约失败 SC -> rd=1, 内存仍为 0x2468ACE0
+    li   t5, 1
+    bne  t2, t5, fail18
+    lw   t4, 0(t0)
+    bne  t4, t1, fail18
+
     # -------- 全部通过 --------
     li   a0, 0x90002000
     li   a1, 1
@@ -297,6 +325,16 @@
   fail16:
     li   a0, 0x90002000
     li   a1, 17
+    sw   a1, 0(a0)
+    j    done
+  fail17:
+    li   a0, 0x90002000
+    li   a1, 18
+    sw   a1, 0(a0)
+    j    done
+  fail18:
+    li   a0, 0x90002000
+    li   a1, 19
     sw   a1, 0(a0)
     j    done
 

@@ -318,7 +318,7 @@ module top_nexys4_ddr (
     .underrun_tgl        (vga_dma_underrun)
   );
 
-  // ---- OV5640 cam_pclk -> 75 MHz MIG 128-bit 双缓冲 Write DMA (128×129-bit 异步 FIFO) ----
+  // ---- OV5640 cam_pclk -> 75 MHz MIG 128-bit 双缓冲 Write DMA (128×130-bit 异步 FIFO) ----
   cam_dma u_cam_dma (
     .dma_en_sys          (cam_dma_en),
     .dma_dbl_sys         (cam_dma_dbl),
@@ -471,7 +471,7 @@ module top_nexys4_ddr (
   assign diag_led[1]    = mmcm_locked;
   assign diag_led[2]    = hb_cnt[25];
   assign diag_led[14:3] = SW[0] ? dbg_pc[27:16] : dbg_pc[15:4];
-  assign diag_led[15]   = dbg_illegal;
+  assign diag_led[15]   = dbg_illegal;  // 未捕获致命非法指令哨兵 (正常陷入的非法指令由陷阱向量接管)
 
   assign LED = (gpio_oe[15:0] & gpio_out[15:0]) | (~gpio_oe[15:0] & diag_led);
 

@@ -16,9 +16,12 @@ BAUD_HZ         ?= 115200
 CLINT_TICK_DIV  ?= 100
 SPI_DEFAULT_DIV ?= 2
 SCCB_HZ         ?= 1000000
+RADIX4          ?= 1
 ROM             ?= $(ROOT)/sw/bootrom_linux/bootrom_linux.hex
 SD              ?=
 EXTRA_ARGS      ?=
+
+RADIX4_FLAG     := $(if $(filter 1,$(RADIX4)),-DDIV_RADIX4,)
 
 RTL_SRCS := \
 	$(ROOT)/rtl/cpu/alu.v \
@@ -65,6 +68,7 @@ VFLAGS := \
 	--top-module rv32_soc \
 	-Mdir $(OBJ_DIR) \
 	-I$(ROOT)/rtl/cpu \
+	$(RADIX4_FLAG) \
 	-O3 -x-assign fast -x-initial unique --noassert \
 	-Wno-WIDTH -Wno-UNUSED -Wno-UNOPTFLAT -Wno-CASEINCOMPLETE -Wno-INITIALDLY \
 	-GCLK_HZ=$(CLK_HZ) \

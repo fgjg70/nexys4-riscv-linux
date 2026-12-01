@@ -544,7 +544,13 @@ module sv32_mmu #(
               end
             end
             else begin
-              if (pte_pa_hi_err) begin
+              // RISC-V Priv Spec §4.3.1: 非叶 PTE 的 D/A/U 保留位必须为 0，否则触发 Page Fault
+              if (pte_d || pte_a || pte_u) begin
+                if (walk_is_d) begin dtlb_resp_valid <= 1'b1; dtlb_resp_pf <= 1'b1; end
+                else           begin itlb_resp_valid <= 1'b1; itlb_resp_pf <= 1'b1; end
+                state <= M_IDLE;
+              end
+              else if (pte_pa_hi_err) begin
                 if (walk_is_d) begin dtlb_resp_valid <= 1'b1; dtlb_resp_af <= 1'b1; end
                 else           begin itlb_resp_valid <= 1'b1; itlb_resp_af <= 1'b1; end
                 state <= M_IDLE;

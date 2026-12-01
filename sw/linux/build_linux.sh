@@ -75,6 +75,8 @@ cat > "$WORK_DIR/rootfs/init" <<'EOF'
 mount -t proc none /proc
 mount -t sysfs none /sys
 mount -t devtmpfs none /dev 2>/dev/null || true
+# 放行 U-mode 只读硬件周期/退休计数器 (供 nx4_bench 读取 IPC/MIPS)
+echo 1 > /proc/sys/kernel/perf_user_access 2>/dev/null || true
 echo ""
 echo "=============================================="
 echo "  Welcome to Nexys 4 DDR RV32IMA-Sv32 Linux!"
@@ -94,9 +96,13 @@ if [ -x /usr/bin/cc ]; then
   echo "[C]  Self-hosted RV32IM C compiler ready: cc -o hello /root/examples/hello.c && ./hello"
 fi
 echo "[UI] Board demos ready: nx4_board_demo | ov5640_demo | nx4_bench"
-# 独立桌面模式: 在 VGA+USB 键盘 (/dev/tty1) 后台拉起独立交互 Shell，同时保留 UART 控制台
+# 独立桌面模式: 在 VGA+USB 键盘 (/dev/tty1) 后台拉起独立交互 Shell (cttyhack 确保 Ctrl-C/作业控制可用)，同时保留 UART 控制台
 if [ -c /dev/tty1 ]; then
-  setsid /bin/sh </dev/tty1 >/dev/tty1 2>&1 &
+  if command -v cttyhack >/dev/null 2>&1; then
+    setsid cttyhack /bin/sh </dev/tty1 >/dev/tty1 2>&1 &
+  else
+    setsid /bin/sh </dev/tty1 >/dev/tty1 2>&1 &
+  fi
 fi
 exec /bin/sh
 EOF

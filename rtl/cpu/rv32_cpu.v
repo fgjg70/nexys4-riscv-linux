@@ -661,8 +661,10 @@ module rv32_cpu #(
                            (ex_mem_ctrl[`CTRL_AMO_EN] && (ex_mem_ctrl[`CTRL_AMO_OP] == `AMO_LR));
 
   // Round 6B: wb_is_mem / wb_is_load 已在 mem_wb_reg 预寄存为纯 FF，wb_fault 缩至单级 LUT!
+  // wb_committed 标记 WB 段更老指令已在自身 !dbus_stall 首拍完成唯一一次退休写回，防止被后续 mem_fault 误冲刷或误判异常
+  reg        wb_committed;
   assign mem_fault       = any_dbus_err && lsu_mem_resp && ex_mem_valid;
-  assign wb_fault        = any_dbus_err && !lsu_mem_resp && wb_is_mem;
+  assign wb_fault        = any_dbus_err && !lsu_mem_resp && wb_is_mem && !wb_committed;
   assign wb_fault_cause  = dbus_page_fault
                            ? (wb_is_load        ? `CAUSE_LOAD_PAGE   : `CAUSE_STORE_PAGE)
                            : (wb_is_load        ? `CAUSE_LOAD_ACCESS : `CAUSE_STORE_ACCESS);
@@ -990,7 +992,7 @@ module rv32_cpu #(
     .amo_newdata     (amo_newdata),
     .amo_lr          (amo_is_lr),
     .amo_sc          (amo_is_sc),
-    .res_clear       (trap_enter || mret_taken || sret_taken),
+    .res_clear       (trap_enter || mret_taken || sret_taken || sfence_taken || satp_we_taken),
     .amo_write_phase (amo_write_phase),
     .amo_old_out     (amo_old),
     .amo_sc_ok       (amo_sc_ok),
@@ -1074,9 +1076,22 @@ module rv32_cpu #(
     end
   end
 
-  assign wb_reg_write = mem_wb_ctrl[`CTRL_REG_WRITE] && (mem_wb_rd != 5'd0) && !hold_mem && !wb_fault;
+  always @(posedge clk or posedge rst) begin
+    if (rst) begin
+      wb_committed <= 1'b0;
+    end
+    else if (any_bus_fault || !hold_mem) begin
+      wb_committed <= 1'b0;
+    end
+    else if (!dbus_stall) begin
+      wb_committed <= 1'b1;
+    end
+  end
+
+  wire wb_retire_ok   = !dbus_stall && !wb_fault && !wb_committed;
+  assign wb_reg_write = mem_wb_ctrl[`CTRL_REG_WRITE] && (mem_wb_rd != 5'd0) && wb_retire_ok;
   assign wb_rd        = mem_wb_rd;
-  assign instret_inc  = mem_wb_valid && !hold_mem && !wb_fault;
+  assign instret_inc  = mem_wb_valid && wb_retire_ok;
 
   // ==========================================================================
   // 调试观测与仿真自检断言 (纯 Verilog-2001)
@@ -1090,6 +1105,7 @@ module rv32_cpu #(
   assign dbg_stall     = pipe_stall || !ibus_valid;
   assign dbg_redirect  = redirect;
 
+  // 仅当非法指令未被精确陷阱/冲刷拦截时锁存 dbg_illegal (即未捕获致命异常哨兵; 正常陷入的非法指令由 mtvec/stvec 接管)
   always @(posedge clk or posedge rst) begin
     if (rst) begin
       dbg_illegal <= 1'b0;

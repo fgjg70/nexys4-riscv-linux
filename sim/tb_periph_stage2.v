@@ -1402,6 +1402,85 @@ module tb_periph_stage2;
     mig_rd(32'h8000_0280, rd_val);
     check_eq(rd_val, {16'hB001, 16'hB000}, "cam_dma_oneshot_px01");
 
+    // Test 8b: 中途关停 (Ctrl-C) 与短帧 VSYNC 恢复 — 验证 SOF 强锚定、busy 归零与零越界写保护
+    mig_wr(32'h8000_0300, 32'hCAFE_BABE, 4'b1111); // 在 BASE0 上界外首个字放置金丝雀哨兵
+    mig_rd(32'h8000_0300, rd_val);
+    check_eq(rd_val, 32'hCAFE_BABE, "cam_dma_canary_init");
+    cam_mmio_wr(32'h04, 32'h0000_0184);            // W1C 清除历史中断/溢出
+    cam_mmio_wr(32'h00, 32'h0000_0208);            // DMA_EN=1, DBL=0, CAM_RST_N=1
+    repeat (6) @(posedge cam_pclk);
+    // 1) 发射半帧 (仅 24 像素 = 3/8 突发, 无 EOF) 后突然关断 DMA_EN
+    @(negedge cam_pclk); cam_vsync = 1'b1;
+    repeat (3) @(negedge cam_pclk);
+    cam_vsync = 1'b0;
+    repeat (2) @(negedge cam_pclk);
+    cam_href = 1'b1;
+    for (px_i = 0; px_i < 24; px_i = px_i + 1) begin
+      exp_px = 16'hC000 + px_i[15:0];
+      cam_d = exp_px[15:8]; @(negedge cam_pclk);
+      cam_d = exp_px[7:0];  @(negedge cam_pclk);
+    end
+    cam_href = 1'b0;
+    cam_mmio_wr(32'h00, 32'h0000_0008);            // 中途关闭 DMA_EN
+    repeat (50) @(posedge mig_clk);
+    repeat (6) @(posedge sys_clk);
+    cam_mmio_rd(32'h04, rd_val);
+    check_eq({31'd0, rd_val[6]}, 32'd0, "cam_dma_abort_not_busy");
+    check_eq({31'd0, rd_val[7]}, 32'd0, "cam_dma_abort_no_done");
+
+    // 2) 重启 DMA_EN 并发送完整 64 像素帧 (0xD000..0xD03F) -> 必从 BASE0+0 对齐且不越界
+    cam_mmio_wr(32'h00, 32'h0000_0208);
+    repeat (6) @(posedge cam_pclk);
+    @(negedge cam_pclk); cam_vsync = 1'b1;
+    repeat (3) @(negedge cam_pclk);
+    cam_vsync = 1'b0;
+    repeat (2) @(negedge cam_pclk);
+    cam_href = 1'b1;
+    for (px_i = 0; px_i < 64; px_i = px_i + 1) begin
+      exp_px = 16'hD000 + px_i[15:0];
+      cam_d = exp_px[15:8]; @(negedge cam_pclk);
+      cam_d = exp_px[7:0];  @(negedge cam_pclk);
+    end
+    cam_href = 1'b0;
+    cam_mmio_rd(32'h04, rd_val);
+    while (!rd_val[7]) cam_mmio_rd(32'h04, rd_val);
+    cam_mmio_wr(32'h04, 32'h0000_0084);
+    mig_rd(32'h8000_0280, rd_val); check_eq(rd_val, {16'hD001, 16'hD000}, "cam_dma_recover_px01");
+    mig_rd(32'h8000_02FC, rd_val); check_eq(rd_val, {16'hD03F, 16'hD03E}, "cam_dma_recover_px6263");
+    mig_rd(32'h8000_0300, rd_val); check_eq(rd_val, 32'hCAFE_BABE,        "cam_dma_abort_no_oob");
+
+    // 3) 保持 DMA_EN=1 下遭遇异常短帧 (24 像素后突来新 VSYNC) -> 依靠 SOF 强锚定自动重齐且零越界
+    @(negedge cam_pclk); cam_vsync = 1'b1;
+    repeat (3) @(negedge cam_pclk);
+    cam_vsync = 1'b0;
+    repeat (2) @(negedge cam_pclk);
+    cam_href = 1'b1;
+    for (px_i = 0; px_i < 24; px_i = px_i + 1) begin
+      exp_px = 16'h9000 + px_i[15:0];
+      cam_d = exp_px[15:8]; @(negedge cam_pclk);
+      cam_d = exp_px[7:0];  @(negedge cam_pclk);
+    end
+    cam_href = 1'b0;
+    repeat (2) @(negedge cam_pclk);
+    cam_vsync = 1'b1;
+    repeat (3) @(negedge cam_pclk);
+    cam_vsync = 1'b0;
+    repeat (2) @(negedge cam_pclk);
+    cam_href = 1'b1;
+    for (px_i = 0; px_i < 64; px_i = px_i + 1) begin
+      exp_px = 16'hE000 + px_i[15:0];
+      cam_d = exp_px[15:8]; @(negedge cam_pclk);
+      cam_d = exp_px[7:0];  @(negedge cam_pclk);
+    end
+    cam_href = 1'b0;
+    cam_mmio_rd(32'h04, rd_val);
+    while (!rd_val[7]) cam_mmio_rd(32'h04, rd_val);
+    cam_mmio_wr(32'h00, 32'h0000_0008);
+    cam_mmio_wr(32'h04, 32'h0000_0084);
+    mig_rd(32'h8000_0280, rd_val); check_eq(rd_val, {16'hE001, 16'hE000}, "cam_dma_short_sof_px01");
+    mig_rd(32'h8000_02FC, rd_val); check_eq(rd_val, {16'hE03F, 16'hE03E}, "cam_dma_short_sof_px6263");
+    mig_rd(32'h8000_0300, rd_val); check_eq(rd_val, 32'hCAFE_BABE,        "cam_dma_short_no_oob");
+
     // ------------------------------------------------------------------------
     // Test 9: USB-HID -> PS/2 Keyboard Controller (altr,ps2-1.0 RX FIFO/Parity/IRQ + TX ACK/NACK)
     // ------------------------------------------------------------------------

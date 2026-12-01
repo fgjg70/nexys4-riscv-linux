@@ -42,6 +42,7 @@
 
 		framebuffer0: framebuffer@87f00000 {
 			compatible = "simple-framebuffer";
+			reg = <0x87f00000 0x00096000>;
 			memory-region = <&framebuffer_reserved>;
 			width = <640>;
 			height = <480>;

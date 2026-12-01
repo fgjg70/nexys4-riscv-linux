@@ -10,7 +10,8 @@
 //   Source 2: SPI / microSD
 //   Source 3: VGA VSYNC
 //   Source 4: OV5640 摄像头帧中断
-//   Source 5..7: 预留外部中断
+//   Source 5: USB-HID -> PS/2 键盘控制器 (altr,ps2-1.0)
+//   Source 6..7: 预留外部中断
 // 寄存器映射 (基址 0x0C00_0000):
 //   +0x000004 .. +0x00001C : Source 1..7 优先级 (3-bit, 0..7)
 //   +0x001000              : Pending 位图 (只读, bit i = source i)
