@@ -588,7 +588,7 @@ module rv32_cpu #(
                                                            : (ex_pc_target == id_ex_pred_target);
   assign pred_ok      = (actual_taken == id_ex_pred_taken) &&
                         (!actual_taken || ex_tgt_match);
-  assign redirect_raw = !pred_ok && !redir_kill && !insn_misalign && !any_bus_fault;
+  assign redirect_raw = id_ex_valid && !pred_ok && !redir_kill && !insn_misalign && !any_bus_fault;
 
   // ==========================================================================
   // Zicsr / Zicntr / FENCE.I / SFENCE.VMA / WFI 与精确陷阱仲裁 (M/S/U 特权级)

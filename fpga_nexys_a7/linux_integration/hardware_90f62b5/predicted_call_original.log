@@ -1,0 +1,42 @@
+=== ����嵥 (20484 �ֽھ���, ��� C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\linux_integration\hardware_90f62b5\predicted_call_refill.hex) ===
+80000000: 00000437      li s0, 0
+80000004: 00040413      li s0, 0
+80000008: 000004b7      li s1, 0
+8000000c: 00048493      li s1, 0
+80000010: 7f10006f      j callsite
+80000040: 00140413      addi s0, s0, 1
+80000044: 00008067      ret
+80001000: 840ff0ef      jal ra, callee
+80001004: 00049863      bnez s1, check
+80001008: 000004b7      li s1, 1
+8000100c: 00148493      li s1, 1
+80001010: 7f10106f      j evict_first
+80001014: 000002b7      li t0, 2
+80001018: 00228293      li t0, 2
+8000101c: 00541863      bne s0, t0, fail
+80001020: 00000537      li a0, 1
+80001024: 00150513      li a0, 1
+80001028: 00c0006f      j finish
+8000102c: 00000537      li a0, 2
+80001030: 00250513      li a0, 2
+80001034: 8003f2b7      li t0, 0x8003f000
+80001038: 00a2a023      sw a0, 0(t0)
+8000103c: 0000100f      fence.i
+80001040: 0000006f      j stop
+80003000: 0000206f      j evict_second
+80005000: 800fc06f      j callsite
+=== ��ǩ ===
+_start       = 0x80000000
+after_call   = 0x80001004
+callee       = 0x80000040
+callsite     = 0x80001000
+check        = 0x80001014
+evict_first  = 0x80003000
+evict_second = 0x80005000
+fail         = 0x8000102c
+finish       = 0x80001034
+stop         = 0x80001040
+=== Running strict Verilog regression [xsim | DIV_RADIX4] ===
+  [PASS] predicted_call_refill (31.8s) [DIV_RADIX4]
+RESULT : PASS (1/1) [xsim | DIV_RADIX4]
+

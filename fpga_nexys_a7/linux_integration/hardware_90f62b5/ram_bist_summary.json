@@ -1,0 +1,9 @@
+{
+  "relocated_from": "upstream sw/board_bist/build.py",
+  "load_address": "0x80010000",
+  "ddr_cache_mask_smc_pass": true,
+  "vga_resolution_id_pass": true,
+  "sd_inserted": true,
+  "camera_id_pass": true,
+  "interactive_ready": true
+}

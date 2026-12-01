@@ -1,5 +1,12 @@
 # Nexys A7-100T 移植工程
 
+当前 Linux 开发基线已于 2026-12-01 切回焚膏继晷的 `nexys4-riscv-linux`，固定为
+`90f62b5`（2026-11-29）：100 MHz 单发射 RV32IMA、M/S/U、Sv32、DDR2、VGA/摄像头 DMA、键盘和板级 SDK。
+已补充一行启动修正：指令缓存缺失时，仅允许有效 EX 指令纠正分支预测，避免跳过真实指令。
+从本目录执行 `powershell -ExecutionPolicy Bypass -File .\linux_integration\build_upstream.ps1 -AllowBootRedirectFix -OutputDir C:\tmp\nx4_90f62b5_bootfix -Verify` 构建并验证。
+源码、备份位置及完整烧录步骤见 [CPU 切回与烧录验证说明](linux_integration/CPU切回与烧录验证说明.md)。
+下文及根目录 `build.ps1` 仍描述独立的原有裸机视觉工程。
+
 把仓库中的 PG2L100H 视觉 SoC（RV32IM 双发射 CPU + 128 MAC NPU + 摄像头 + 瓶盖/手势应用）移植到
 Digilent Nexys A7-100T（xc7a100tcsg324-1，兼容 Nexys 4 DDR）的独立工程。
 

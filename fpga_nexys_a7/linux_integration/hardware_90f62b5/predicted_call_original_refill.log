@@ -1,0 +1,74 @@
+=== ����嵥 (20516 �ֽھ���, ��� C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\linux_integration\hardware_90f62b5\predicted_call_refill.hex) ===
+80000000: 00000437      li s0, 0
+80000004: 00040413      li s0, 0
+80000008: 000004b7      li s1, 0
+8000000c: 00048493      li s1, 0
+80000010: 7f10006f      j callsite
+80000040: 00140413      addi s0, s0, 1
+80000044: 00008067      ret
+80001000: 840ff0ef      jal ra, callee
+80001004: 00049863      bnez s1, check
+80001008: 000004b7      li s1, 1
+8000100c: 00148493      li s1, 1
+80001010: 7f10106f      j evict_first
+80001014: 000002b7      li t0, 2
+80001018: 00228293      li t0, 2
+8000101c: 00541863      bne s0, t0, fail
+80001020: 00000537      li a0, 1
+80001024: 00150513      li a0, 1
+80001028: 00c0006f      j finish
+8000102c: 00000537      li a0, 2
+80001030: 00250513      li a0, 2
+80001034: 8003f2b7      li t0, 0x8003f000
+80001038: 00a2a023      sw a0, 0(t0)
+8000103c: 0000100f      fence.i
+80001040: 0000006f      j stop
+80003000: 00000013      nop
+80003004: 00000013      nop
+80003008: 00000013      nop
+8000300c: 00000013      nop
+80003010: 7f10106f      j evict_second
+80005000: 00000013      nop
+80005004: 00000013      nop
+80005008: 00000013      nop
+8000500c: 00000013      nop
+80005010: 00000013      nop
+80005014: 00000013      nop
+80005018: 00000013      nop
+8000501c: 00000013      nop
+80005020: fe1fb06f      j callsite
+=== ��ǩ ===
+_start       = 0x80000000
+after_call   = 0x80001004
+callee       = 0x80000040
+callsite     = 0x80001000
+check        = 0x80001014
+evict_first  = 0x80003000
+evict_second = 0x80005000
+fail         = 0x8000102c
+finish       = 0x80001034
+stop         = 0x80001040
+=== Running strict Verilog regression [xsim | DIV_RADIX4] ===
+  [FAIL] predicted_call_refill (rc=0, 45.1s)
+
+****** xsim v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:38:27 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source xsim.dir/snap_tb_linux_soc/xsim_script.tcl
+# xsim {snap_tb_linux_soc} -testplusarg ram=C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_90f62b5/predicted_call_refill.hex -testplusarg ram_lat=15 -testplusarg max_cycles=500000 -autoloadwcfg -runall
+Vivado Simulator 2018.3
+Time resolution is 1 ps
+run -all
+[btb] LUTRAM 8-BIT EPOCH BTB + 8K-BRAM BIMODAL TAKEN-ONLY ACTIVE: BTB=128 (IDX=7 TAG=23 PC_TOP=32) PHT=8192
+[muldiv] DIV_RADIX4 ACTIVE: pipelined radix-4 divider (1+16+1 cycles)
+[tb_linux_soc] loaded unified RAM image: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_90f62b5/predicted_call_refill.hex
+[tb_linux_soc] reset released, PC=0x00001000 (BootROM), ram_lat=15, max_cycles=500000
+
+[tb_linux_soc] FAIL: test failed with tohost=0x00000002 (code 2), cycles=1859
+  RESULT : FAIL
+$finish called at time : 37270 ns : File "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/sim/tb_linux_soc.v" Line 280
+exit
+INFO: [Common 17-206] Exiting xsim at Tue Dec  1 21:01:02 2026...
+

@@ -1,0 +1,151 @@
+/dts-v1/;
+// version: 17
+// last_comp_version: 16
+// boot_cpuid_phys: 0x0
+
+/ {
+    #address-cells = <0x1>;
+    #size-cells = <0x1>;
+    compatible = "digilent,nexys4-ddr-rv32", "riscv-minimal";
+    model = "Nexys 4 DDR RV32IMA-Sv32 Linux SoC (100 MHz)";
+    aliases {
+        serial0 = "/soc/serial@10000000";
+        spi0 = "/soc/spi@10001100";
+    };
+    chosen {
+        #address-cells = <0x1>;
+        #size-cells = <0x1>;
+        ranges;
+        bootargs = "console=hvc0 earlycon=sbi keep_bootcon root=/dev/ram0 rdinit=/bin/sh loglevel=8";
+        stdout-path = "serial0:115200n8";
+        framebuffer0: framebuffer@87f00000 {
+            compatible = "simple-framebuffer";
+            memory-region = <0x1>;
+            width = <0x280>;
+            height = <0x1E0>;
+            stride = <0x500>;
+            format = "r5g6b5";
+            status = "okay";
+            phandle = <0x2>;
+        };
+    };
+    reserved-memory {
+        #address-cells = <0x1>;
+        #size-cells = <0x1>;
+        ranges;
+        dma_aux_reserved: dma-buffer@87e00000 {
+            reg = <0x87E00000 0x100000>;
+            no-map;
+            phandle = <0x3>;
+        };
+        framebuffer_reserved: framebuffer@87f00000 {
+            reg = <0x87F00000 0x100000>;
+            no-map;
+            phandle = <0x1>;
+        };
+    };
+    sysclk: clock-100m {
+        compatible = "fixed-clock";
+        #clock-cells = <0x0>;
+        clock-frequency = <0x5F5E100>;
+        phandle = <0x4>;
+    };
+    cpus {
+        #address-cells = <0x1>;
+        #size-cells = <0x0>;
+        timebase-frequency = <0xF4240>;
+        cpu0: cpu@0 {
+            device_type = "cpu";
+            compatible = "riscv";
+            reg = <0x0>;
+            riscv,isa = "rv32ima_zicsr_zifencei";
+            mmu-type = "riscv,sv32";
+            clock-frequency = <0x5F5E100>;
+            status = "okay";
+            phandle = <0x6>;
+            cpu0_intc: interrupt-controller {
+                #interrupt-cells = <0x1>;
+                compatible = "riscv,cpu-intc";
+                interrupt-controller;
+                phandle = <0x5>;
+            };
+        };
+    };
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0x80000000 0x8000000>;
+    };
+    soc {
+        #address-cells = <0x1>;
+        #size-cells = <0x1>;
+        compatible = "simple-bus";
+        ranges;
+        clint0: clint@2000000 {
+            compatible = "sifive,clint0", "riscv,clint0";
+            reg = <0x2000000 0x10000>;
+            interrupts-extended = <0x5 0x3 0x5 0x7>;
+            phandle = <0x7>;
+        };
+        plic0: interrupt-controller@c000000 {
+            #interrupt-cells = <0x1>;
+            #address-cells = <0x0>;
+            compatible = "sifive,plic-1.0.0", "riscv,plic0";
+            reg = <0xC000000 0x400000>;
+            interrupt-controller;
+            riscv,ndev = <0x7>;
+            interrupts-extended = <0x5 0xB 0x5 0x9>;
+            phandle = <0x8>;
+        };
+        uart0: serial@10000000 {
+            compatible = "ns16550a";
+            reg = <0x10000000 0x100>;
+            reg-shift = <0x2>;
+            reg-io-width = <0x4>;
+            clock-frequency = <0x5F5E100>;
+            current-speed = <0x1C200>;
+            interrupt-parent = <0x8>;
+            interrupts = <0x1>;
+            status = "okay";
+            phandle = <0x9>;
+        };
+        spi0: spi@10001100 {
+            compatible = "sifive,spi0";
+            reg = <0x10001100 0x100>;
+            clocks = <0x4>;
+            interrupt-parent = <0x8>;
+            interrupts = <0x2>;
+            #address-cells = <0x1>;
+            #size-cells = <0x0>;
+            sifive,fifo-depth = <0x8>;
+            sifive,max-bits-per-word = <0x8>;
+            status = "okay";
+            phandle = <0xA>;
+            mmc@0 {
+                compatible = "mmc-spi-slot";
+                reg = <0x0>;
+                spi-max-frequency = <0x17D7840>;
+                voltage-ranges = <0xCE4 0xCE4>;
+                disable-wp;
+            };
+        };
+        gpio0: gpio@10004000 {
+            compatible = "brcm,bcm6345-gpio";
+            reg = <0x10004000 0x4 0x10004004 0x4>;
+            reg-names = "dirout", "dat";
+            native-endian;
+            gpio-controller;
+            #gpio-cells = <0x2>;
+            ngpios = <0x1D>;
+            status = "okay";
+            phandle = <0xB>;
+        };
+        ps2_0: ps2@10005000 {
+            compatible = "altr,ps2-1.0";
+            reg = <0x10005000 0x10>;
+            interrupt-parent = <0x8>;
+            interrupts = <0x5>;
+            status = "okay";
+            phandle = <0xC>;
+        };
+    };
+};

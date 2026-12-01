@@ -1,0 +1,7 @@
+{
+  "port": "COM20",
+  "jtag_exit_code": 0,
+  "bootrom_uart_ready": true,
+  "captured_bytes": 135,
+  "bitstream_sha256": "360D93309E9822A5EF17431C106EB7FE94695710C4D36FD202E550BB568343E9"
+}
