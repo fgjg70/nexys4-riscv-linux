@@ -1,0 +1,15 @@
+{
+  "passed": true,
+  "image_bytes": 27262976,
+  "image_sha256": "ef38786be4f4503969fb6621a6c998fa8b761cdfcfbf09a27e41b0c5d0b13c0e",
+  "original_kernel_preserved": true,
+  "initramfs_entries": [
+    "nx4",
+    "nx4/init",
+    "nx4/rvui_upstream.elf",
+    "TRAILER!!!"
+  ],
+  "dtb_and_memory_layout_verified": true,
+  "physical_disk_written": false,
+  "hardware_boot_validated": false
+}

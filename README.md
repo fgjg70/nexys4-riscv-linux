@@ -2,7 +2,7 @@
 
 > **2026-12-02 同步**：已合入协作者 `c3fba82` 的 CPU 修复与差分测试，以及本地 VGA DDR 读取流水化修复。已实板验证的 **80 MHz 历史版本**（位流、SPIx4 镜像、完整构建输入、签核和测试记录）见 [发布目录](releases/2026-12-02-vgapipeline-80mhz/README.md)。该归档与合并后的主线源码分别记录验证范围。
 
-> **实板固化**：上述 80 MHz 归档配置已写入板卡 Flash，并通过完整回读和 Flash 重载验证。原 Linux 6.19.5 和 SD 卡保持不变；Linux 运行副本仍经串口加载。备份、验证及恢复步骤见 [Flash 固化与恢复说明](fpga_nexys_a7/linux_integration/Flash固化与恢复说明.md)。
+> **实板固化与自动启动**：上述 80 MHz 归档配置已写入板卡 Flash，并通过完整回读和 Flash 重载验证。随后备份并更新 SD 引导区，继续使用原 Linux 6.19.5，增加终端自启动；真实断电启动已通过，用户确认终端自动出现、画面稳定、Backspace 正常。保持 SD 插卡即可，无需电脑上传系统。见 [SD 开机自动终端说明](fpga_nexys_a7/linux_integration/SD开机自动终端说明.md) 和 [Flash 固化与恢复说明](fpga_nexys_a7/linux_integration/Flash固化与恢复说明.md)。
 
 > **目标平台**：Digilent **Nexys 4 DDR**（Artix-7 `xc7a100tcsg324-1`，128 MB DDR2 `MT47H64M16HR-25E`，100 MHz 主时钟 `E3`）
 > **外设组合**：板载 12-bit VGA（640×480@60 Hz RGB444）+ **USB-HID → PS/2 键盘（`altr,ps2-1.0`）**+ **8 位七段数码管硬件监视器** + **5 向按键 / 8 拨码 / 16 LED（29-bit `gpio-mmio`）** + 双 Pmod（`JA + JB`）OV5640 摄像头 + USB-UART（NS16550A）+ microSD（SPI Mode 0）+ 128 MB DDR2（MIG 7 Series）

@@ -11,3 +11,5 @@ The original integration wrappers preserve the workstation layout with a separat
 Merged-source verification results are recorded in `docs/SYNC_2026-12-02.md`.
 
 The archived 80 MHz configuration was subsequently persisted to Flash. Full readback matches the published SPIx4 image, the Flash tail is unchanged, and a reload from Flash reached the Linux BootROM. The SD card and original Linux image remain unchanged; Linux is loaded into DDR over UART. See `Flash固化与恢复说明.md` for the backup, verification and recovery procedure. This does not extend the archived hardware results to the merged root CPU.
+
+The SD boot path was subsequently completed: after backing up the original boot region, an NX4L boot layout and terminal initramfs overlay were written and readback-verified. The original Linux image remains byte-identical. A user-performed power cycle loaded Linux and automatically started the terminal from SD without JTAG programming or host payload upload. VGA runtime checks passed, and the user confirmed stable display and correct Backspace deletion. See `SD开机自动终端说明.md`; this final physical acceptance supersedes the earlier pending state for the archived hardware.

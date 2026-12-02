@@ -37,6 +37,7 @@ parser.add_argument('--observe-seconds', type=float, default=180)
 parser.add_argument('--output-dir', type=Path, default=OUTPUT)
 parser.add_argument('--build-record', type=Path)
 parser.add_argument('--firmware', type=Path)
+parser.add_argument('--autostart-dir', type=Path)
 args = parser.parse_args()
 board = json.loads(args.build_record.read_text(encoding='utf-8-sig')) if args.build_record else {}
 cpu_clock = board.get('cpu_clock_hz', 100000000)
@@ -73,6 +74,22 @@ dtb_path.write_bytes(tree.to_dtb(version=17))
 dtb_path.with_suffix('.dts').write_text(tree.to_dts(), encoding='utf-8')
 kernel = kernel_path.read_bytes()
 firmware = firmware_path.read_bytes()
+autostart_overlay = None
+if args.autostart_dir:
+    if args.diagnose_opensbi or args.probe_kernel_fault or args.probe_sbi_registers or cpu_clock != 80000000:
+        parser.error('The terminal autostart overlay requires a normal 80 MHz Linux boot')
+    autostart = args.autostart_dir.resolve()
+    autostart_record = json.loads((autostart / 'prepare_summary.json').read_text(encoding='utf-8'))
+    autostart_overlay = (autostart / 'terminal_initramfs.cpio').read_bytes()
+    autostart_dtb = (autostart / 'linux619_autoboot_80mhz.dtb').read_bytes()
+    for value, expected in [(autostart_overlay, autostart_record['overlay_sha256']),
+                            (autostart_dtb, autostart_record['dtb_sha256']),
+                            (kernel, autostart_record['kernel_original_sha256']),
+                            (firmware, autostart_record['firmware_sha256'])]:
+        if hashlib.sha256(value).hexdigest() != expected:
+            raise RuntimeError('Terminal autostart input checksum mismatch')
+    dtb_path.write_bytes(autostart_dtb)
+    dtb_path.with_suffix('.dts').write_text(fdt.parse_dtb(autostart_dtb).to_dts(), encoding='utf-8')
 if args.diagnose_opensbi:
     probe_symbols = json.loads((HELPERS / 'opensbi_probe_symbols.json').read_text(encoding='utf-8'))
     diagnostic = bytearray(firmware)
@@ -99,6 +116,8 @@ manifest = {'kernel': str(kernel_path), 'kernel_sha256': hashlib.sha256(kernel).
             'sbi_register_probe': args.probe_sbi_registers,
             'cpu_clock_hz': cpu_clock, 'bootrom_uart_baud': slow_baud,
             'fast_uart_baud': fast_baud,
+            'terminal_autostart_requested': bool(args.autostart_dir),
+            'terminal_initramfs_sha256': hashlib.sha256(autostart_overlay).hexdigest() if autostart_overlay else None,
             'flash_written': False, 'sd_written': False}
 if manifest['kernel_sha256'] != 'd5800f5b95c766c811f6bf6f2e5888c79bb92b8cae9f4bdbf9d2feb61c0c18a2':
     raise RuntimeError('Original Linux 6.19 image checksum changed')
@@ -195,6 +214,10 @@ with serial.Serial('COM20', fast_baud if args.already_fast else slow_baud, timeo
         send_frame(port, dtb_path.read_bytes(), 0x82200000)
         if read_crc(port, 0x82200000, dtb_path.stat().st_size) != zlib.crc32(dtb_path.read_bytes()):
             raise RuntimeError('Device tree memory CRC mismatch')
+        if autostart_overlay:
+            send_frame(port, autostart_overlay, 0x81800000)
+            if read_crc(port, 0x81800000, len(autostart_overlay)) != zlib.crc32(autostart_overlay):
+                raise RuntimeError('Terminal initramfs memory CRC mismatch')
         if args.diagnose_opensbi:
             send_frame(port, (HELPERS / 'opensbi_hang_probe.bin').read_bytes(), 0x80380000)
         if args.probe_kernel_fault:
@@ -250,6 +273,7 @@ with serial.Serial('COM20', fast_baud if args.already_fast else slow_baud, timeo
     summary = {**manifest, 'opensbi_observed': 'OpenSBI' in text,
                'linux_banner_observed': 'Linux version 6.19.5' in text,
                'probe_output_observed': diagnostic_observed,
+               'terminal_autostart_observed': any(line.strip() == 'NX4_AUTOSTART_LINUX_TERMINAL' for line in text.splitlines()),
                'shell_confirmed': commands_sent and any(line.strip() == 'LINUX619_SHELL_CONFIRMED' for line in text.splitlines())}
     if args.probe_sbi_registers and diagnostic_observed:
         values = re.search(r'SBI_REGS_X1_X31=\s*((?:[0-9A-F]{8}\s+){31})SBI_REGS_END', text).group(1).split()
@@ -263,6 +287,8 @@ with serial.Serial('COM20', fast_baud if args.already_fast else slow_baud, timeo
         summary['sbi_register_mismatches'] = mismatches
     (OUTPUT / 'linux619_boot_summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
     print(json.dumps(summary, indent=2), flush=True)
+    if args.autostart_dir and not summary['terminal_autostart_observed']:
+        raise RuntimeError('Terminal did not start automatically from the initramfs overlay')
     if args.probe_sbi_registers and not summary.get('sbi_preserved_registers'):
         raise RuntimeError('SBI register preservation failed; inspect the diagnostic log')
     if not summary['shell_confirmed'] and not ((args.diagnose_opensbi or args.probe_kernel_fault or args.probe_sbi_registers) and diagnostic_observed):

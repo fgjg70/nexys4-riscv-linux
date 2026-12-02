@@ -1,0 +1,21 @@
+{
+  "original_linux_preserved": true,
+  "kernel_recompiled": false,
+  "flash_rewritten": false,
+  "sd_written": true,
+  "sd_readback_verified": true,
+  "sd_tail_unchanged_to_64mib": true,
+  "uart_overlay_trial_passed": true,
+  "uart_vga_check_passed": true,
+  "cold_boot_verified": true,
+  "physical_display_confirmation_pending": false,
+  "cold_boot_vga_check_passed": true,
+  "physical_terminal_autostart_confirmed": true,
+  "physical_display_stable_confirmed": true,
+  "physical_backspace_confirmed": true,
+  "host_payload_uploaded_during_cold_boot": false,
+  "jtag_programmed_during_cold_boot": false,
+  "standalone_startup_requires_sd_card": true,
+  "user_confirmation": "终端自动出现，画面稳定，删除正常",
+  "verified_at_utc": "2026-12-02T13:47:03.453944+00:00"
+}

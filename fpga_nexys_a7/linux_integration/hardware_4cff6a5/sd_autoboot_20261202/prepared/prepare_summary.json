@@ -1,0 +1,18 @@
+{
+  "physical_disk_written": false,
+  "sd_boot_hardware_validated": false,
+  "external_initramfs_support_verified": false,
+  "kernel_original_sha256": "d5800f5b95c766c811f6bf6f2e5888c79bb92b8cae9f4bdbf9d2feb61c0c18a2",
+  "firmware_sha256": "7999eced15edb2a940d37687c0a74581df311e527ea7da8084c413a9ea2091e5",
+  "terminal_sha256": "069f22b4c8d45097846084083959c82d19ef2d9def036e23b7f0aa5ef66678e5",
+  "overlay_sha256": "d5f36c7ece438fc7d0225b7b5951b173e3252986a8e44024c8d6f1578e96450d",
+  "dtb_sha256": "9862d80c0568f4646c852be0b12a1fce8c87cbefdcfada364680d3acbe1135f1",
+  "cpu_clock_hz": 80000000,
+  "clint_timebase_hz": 800000,
+  "initrd_address": "0x81800000",
+  "entry": "0x80000000",
+  "image_bytes": 27262976,
+  "image_sha256": "ef38786be4f4503969fb6621a6c998fa8b761cdfcfbf09a27e41b0c5d0b13c0e",
+  "intended_behavior": "Boot existing Linux and start VGA/keyboard terminal from a separate initramfs overlay",
+  "status": "Prepared and structurally checked; requires boot testing before writing a card"
+}

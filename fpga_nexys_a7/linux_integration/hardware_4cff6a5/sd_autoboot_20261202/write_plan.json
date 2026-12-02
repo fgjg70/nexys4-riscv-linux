@@ -1,0 +1,11 @@
+﻿{
+    "disk_number":  1,
+    "disk_bytes":  31266439168,
+    "serial_number":  "121220160204",
+    "write_offset":  0,
+    "write_bytes":  27262976,
+    "image_sha256":  "EF38786BE4F4503969FB6621A6C998FA8B761CDFCFBF09A27E41B0C5D0B13C0E",
+    "backup_sha256":  "A89118FF9FD3F4C5147C19313114DC7EA95282AE7F4898BE57F05CC62C87DD0E",
+    "physical_disk_written":  false,
+    "terminal_trial_required":  true
+}

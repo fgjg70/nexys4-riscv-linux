@@ -321,4 +321,5 @@ python .\linux_integration\verify_running_linux.py --output-dir .\linux_integrat
 
 同一位流已备份后写入 Flash，Vivado 编程和校验成功，完整回读中配置镜像逐字节一致；配置区域之后的数据保持原样。
 已从 Flash 重载并观察到 Linux BootROM，详情和恢复步骤见 [Flash 固化与恢复说明](Flash固化与恢复说明.md)。
-Linux Image 和 SD 卡未改动；当前 SD 启动格式与新 BootROM 不匹配，Linux 仍需串口加载到 DDR。
+Flash 固化当时 Linux Image 和 SD 卡未改动，旧 SD 启动格式与新 BootROM 不匹配，Linux 需串口加载到 DDR。
+后续已备份并修正 SD 引导布局、加入终端自启动，原 Linux Image 不变；真实断电启动和用户的显示/键盘确认均通过，见 [SD 开机自动终端说明](SD开机自动终端说明.md)。

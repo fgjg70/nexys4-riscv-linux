@@ -1,0 +1,13 @@
+{
+  "bootrom_observed": true,
+  "sd_payload_jump_observed": true,
+  "uart_loader_fallback": false,
+  "linux619_observed": true,
+  "terminal_autostart_observed": true,
+  "shell_confirmed": true,
+  "jtag_programmed": false,
+  "host_payload_uploaded": false,
+  "physical_power_cycle_requires_user_confirmation": false,
+  "passed": true,
+  "physical_power_cycle_confirmed_by_user": true
+}
