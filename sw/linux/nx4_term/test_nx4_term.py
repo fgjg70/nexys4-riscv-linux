@@ -104,12 +104,19 @@ int main(int argc, char **argv) {
     assert(screen[2][0].ch == 0x4E2D && screen[2][0].kind == CELL_WIDE_L);
     assert(screen[2][1].kind == CELL_WIDE_R);
 
-    /* ---- Test 2: ANSI 16-color SGR & CSI erase + fast scroll ---- */
+    /* ---- Test 2: ANSI 16-color, TrueColor RGB, 8x16 UI glyphs, CSI erase + fast scroll ---- */
     term_reset_state();
     term_init_screen();
     puts_terminal("\033[1;32mOK\033[0m");
-    assert(screen[0][0].fg == 10 && screen[0][0].bg == CLR_DEFAULT_BG);
-    assert(cur_fg == CLR_DEFAULT_FG && cur_bold == 0);
+    assert(screen[0][0].fg == palette[10] && screen[0][0].bg == palette[CLR_DEFAULT_BG]);
+    assert(cur_fg_rgb == palette[CLR_DEFAULT_FG] && cur_bold == 0);
+
+    /* TrueColor warm terracotta (#D97757) + 1-col rounded box glyph ╭─╮ */
+    puts_terminal("\033[38;2;217;119;87m\xE2\x95\xAD\xE2\x94\x80\xE2\x95\xAE\033[0m");
+    assert(screen[0][2].ch == 0x256D && screen[0][2].kind == CELL_HALF);
+    assert(screen[0][2].fg == RGB565(217, 119, 87));
+    assert(screen[0][3].ch == 0x2500 && screen[0][4].ch == 0x256E);
+    assert(col == 5);
 
     puts_terminal("\033[2J\033[1;1H");
     for (int i = 0; i < ROWS + 3; i++) {

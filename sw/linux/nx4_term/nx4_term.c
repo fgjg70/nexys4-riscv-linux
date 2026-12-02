@@ -12,6 +12,7 @@
  * ============================================================================ */
 
 #include "ascii_font8x16.h"
+#include "ui_glyphs8x16.h"
 #include "zh_font16.h"
 #include "nx4_kbd.h"
 #include "nx4_ime.h"
@@ -78,25 +79,54 @@ static const u16 palette[24] = {
 
 typedef struct {
     u16 ch;
-    u8  fg;
-    u8  bg;
+    u16 fg;     /* RGB565 foreground */
+    u16 bg;     /* RGB565 background */
     u8  kind;
+    u8  pad;
 } term_cell_t;
 
 static volatile u16 *fb;
 static term_cell_t screen[ROWS][COLS];
 static int row, col;
-static u8  cur_fg, cur_bg;
-static int cur_bold, cur_rev;
+static u16 cur_fg_rgb, cur_bg_rgb;
+static int cur_fg_ansi;  /* 0..7 if standard ANSI fg, -1 if custom/truecolor */
+static int cur_bold, cur_dim, cur_rev;
 
 static int esc_state, esc_val, esc_argc;
-static int esc_args[8];
+static int esc_args[16];
 
 /* Streaming UTF-8 decoder state */
 static u32 utf8_cp;
 static int utf8_need;
 
 static ime_state_t ime;
+
+static u16 ansi256_to_rgb565(int idx) {
+    if (idx < 0) idx = 0;
+    if (idx < 16) return palette[idx];
+    if (idx < 232) {
+        int c = idx - 16;
+        int r = (c / 36) % 6;
+        int g = (c / 6) % 6;
+        int b = c % 6;
+        int rv = r ? (55 + r * 40) : 0;
+        int gv = g ? (55 + g * 40) : 0;
+        int bv = b ? (55 + b * 40) : 0;
+        return RGB565(rv, gv, bv);
+    }
+    int v = 8 + (idx - 232) * 10;
+    if (v > 255) v = 255;
+    return RGB565(v, v, v);
+}
+
+static u16 dim_rgb565(u16 fg, u16 bg) {
+    u32 fr = (fg >> 11) & 0x1Fu, fg6 = (fg >> 5) & 0x3Fu, fb5 = fg & 0x1Fu;
+    u32 br = (bg >> 11) & 0x1Fu, bg6 = (bg >> 5) & 0x3Fu, bb5 = bg & 0x1Fu;
+    u32 r  = (fr * 5 + br * 3) / 8;
+    u32 g  = (fg6 * 5 + bg6 * 3) / 8;
+    u32 b  = (fb5 * 5 + bb5 * 3) / 8;
+    return (u16)((r << 11) | (g << 5) | b);
+}
 
 /* ---- Low-level framebuffer drawing ---- */
 static void fb_fill_rect(int x, int y, int w, int h, u16 color) {
@@ -124,8 +154,7 @@ static int find_zh_glyph(u16 cp) {
     return -1;
 }
 
-static void draw_ascii_8x16(int x, int y, u8 c, u16 fg, u16 bg) {
-    const unsigned char *bmp = (c >= 0x20 && c <= 0x7E) ? ascii_font8x16[c - 0x20] : ascii_font8x16[0];
+static void draw_bitmap_8x16(int x, int y, const unsigned char *bmp, u16 fg, u16 bg) {
     for (int j = 0; j < 16; j++) {
         u8 bits = bmp[j];
         volatile u16 *dst = fb + (y + j) * FB_WIDTH + x;
@@ -133,6 +162,11 @@ static void draw_ascii_8x16(int x, int y, u8 c, u16 fg, u16 bg) {
             dst[i] = (bits & (0x80u >> i)) ? fg : bg;
         }
     }
+}
+
+static void draw_ascii_8x16(int x, int y, u8 c, u16 fg, u16 bg) {
+    const unsigned char *bmp = (c >= 0x20 && c <= 0x7E) ? ascii_font8x16[c - 0x20] : ascii_font8x16[0];
+    draw_bitmap_8x16(x, y, bmp, fg, bg);
 }
 
 static void draw_zh_16x16(int x, int y, u16 cp, u16 fg, u16 bg) {
@@ -169,15 +203,29 @@ static int draw_utf8_px(int x, int y, const char *s, u16 fg, u16 bg, int max_x) 
         } else if ((*p & 0xE0) == 0xC0 && p[1]) {
             cp = ((u32)(p[0] & 0x1F) << 6) | (p[1] & 0x3F);
             p += 2;
-            if (x + 16 > max_x) break;
-            draw_zh_16x16(x, y, (u16)cp, fg, bg);
-            x += 16;
+            int ui = find_ui_glyph8x16((u16)cp);
+            if (ui >= 0) {
+                if (x + 8 > max_x) break;
+                draw_bitmap_8x16(x, y, ui_glyphs_8x16[ui].rows, fg, bg);
+                x += 8;
+            } else {
+                if (x + 16 > max_x) break;
+                draw_zh_16x16(x, y, (u16)cp, fg, bg);
+                x += 16;
+            }
         } else if ((*p & 0xF0) == 0xE0 && p[1] && p[2]) {
             cp = ((u32)(p[0] & 0x0F) << 12) | ((u32)(p[1] & 0x3F) << 6) | (p[2] & 0x3F);
             p += 3;
-            if (x + 16 > max_x) break;
-            draw_zh_16x16(x, y, (u16)cp, fg, bg);
-            x += 16;
+            int ui = find_ui_glyph8x16((u16)cp);
+            if (ui >= 0) {
+                if (x + 8 > max_x) break;
+                draw_bitmap_8x16(x, y, ui_glyphs_8x16[ui].rows, fg, bg);
+                x += 8;
+            } else {
+                if (x + 16 > max_x) break;
+                draw_zh_16x16(x, y, (u16)cp, fg, bg);
+                x += 16;
+            }
         } else {
             p++;
         }
@@ -224,12 +272,16 @@ static void draw_cell(int r, int c) {
         draw_ascii_8x16(c * CELL_W, TERM_Y0 + r * CELL_H, ' ', palette[CLR_DEFAULT_FG], palette[CLR_DEFAULT_BG]);
         return;
     }
-    u16 fg = palette[cell->fg < 24 ? cell->fg : CLR_DEFAULT_FG];
-    u16 bg = palette[cell->bg < 24 ? cell->bg : CLR_DEFAULT_BG];
+    u16 fg = cell->fg;
+    u16 bg = cell->bg;
     int px = c * CELL_W;
     int py = TERM_Y0 + r * CELL_H;
     if (cell->kind == CELL_WIDE_L) {
         draw_zh_16x16(px, py, cell->ch, fg, bg);
+    } else if (cell->ch >= 0x80) {
+        int ui = find_ui_glyph8x16(cell->ch);
+        if (ui >= 0) draw_bitmap_8x16(px, py, ui_glyphs_8x16[ui].rows, fg, bg);
+        else         draw_ascii_8x16(px, py, '?', fg, bg);
     } else {
         u8 ch = (cell->ch >= 0x20 && cell->ch <= 0x7E) ? (u8)cell->ch : ' ';
         draw_ascii_8x16(px, py, ch, fg, bg);
@@ -238,8 +290,8 @@ static void draw_cell(int r, int c) {
 
 static void clear_cell_raw(int r, int c) {
     screen[r][c].ch   = 0;
-    screen[r][c].fg   = CLR_DEFAULT_FG;
-    screen[r][c].bg   = CLR_DEFAULT_BG;
+    screen[r][c].fg   = palette[CLR_DEFAULT_FG];
+    screen[r][c].bg   = palette[CLR_DEFAULT_BG];
     screen[r][c].kind = CELL_HALF;
 }
 
@@ -411,30 +463,54 @@ static void handle_sgr(void) {
     for (int i = 0; i < count; i++) {
         int v = esc_args[i];
         if (v == 0) {
-            cur_fg = CLR_DEFAULT_FG;
-            cur_bg = CLR_DEFAULT_BG;
-            cur_bold = 0;
-            cur_rev = 0;
+            cur_fg_rgb  = palette[CLR_DEFAULT_FG];
+            cur_bg_rgb  = palette[CLR_DEFAULT_BG];
+            cur_fg_ansi = CLR_DEFAULT_FG;
+            cur_bold = cur_dim = cur_rev = 0;
         } else if (v == 1) {
             cur_bold = 1;
+        } else if (v == 2) {
+            cur_dim = 1;
         } else if (v == 22) {
             cur_bold = 0;
+            cur_dim = 0;
         } else if (v == 7) {
             cur_rev = 1;
         } else if (v == 27) {
             cur_rev = 0;
         } else if (v >= 30 && v <= 37) {
-            cur_fg = (u8)(v - 30);
+            cur_fg_ansi = v - 30;
+            cur_fg_rgb  = palette[cur_fg_ansi];
+        } else if (v == 38 && i + 1 < count) {
+            if (esc_args[i + 1] == 5 && i + 2 < count) {
+                cur_fg_ansi = -1;
+                cur_fg_rgb  = ansi256_to_rgb565(esc_args[i + 2]);
+                i += 2;
+            } else if (esc_args[i + 1] == 2 && i + 4 < count) {
+                cur_fg_ansi = -1;
+                cur_fg_rgb  = RGB565(esc_args[i + 2], esc_args[i + 3], esc_args[i + 4]);
+                i += 4;
+            }
         } else if (v == 39) {
-            cur_fg = CLR_DEFAULT_FG;
+            cur_fg_ansi = CLR_DEFAULT_FG;
+            cur_fg_rgb  = palette[CLR_DEFAULT_FG];
         } else if (v >= 40 && v <= 47) {
-            cur_bg = (u8)(v - 40);
+            cur_bg_rgb = palette[v - 40];
+        } else if (v == 48 && i + 1 < count) {
+            if (esc_args[i + 1] == 5 && i + 2 < count) {
+                cur_bg_rgb = ansi256_to_rgb565(esc_args[i + 2]);
+                i += 2;
+            } else if (esc_args[i + 1] == 2 && i + 4 < count) {
+                cur_bg_rgb = RGB565(esc_args[i + 2], esc_args[i + 3], esc_args[i + 4]);
+                i += 4;
+            }
         } else if (v == 49) {
-            cur_bg = CLR_DEFAULT_BG;
+            cur_bg_rgb = palette[CLR_DEFAULT_BG];
         } else if (v >= 90 && v <= 97) {
-            cur_fg = (u8)(8 + (v - 90));
+            cur_fg_ansi = -1;
+            cur_fg_rgb  = palette[8 + (v - 90)];
         } else if (v >= 100 && v <= 107) {
-            cur_bg = (u8)(8 + (v - 100));
+            cur_bg_rgb = palette[8 + (v - 100)];
         }
     }
 }
@@ -476,12 +552,12 @@ static void handle_csi(char cmd) {
 }
 
 static void put_codepoint(u32 cp) {
-    u8 fg = cur_fg;
-    u8 bg = cur_bg;
-    if (cur_bold && fg < 8) fg = (u8)(fg + 8);
-    if (cur_rev) { u8 t = fg; fg = bg; bg = t; }
+    u16 fg = (cur_bold && cur_fg_ansi >= 0 && cur_fg_ansi < 8) ? palette[cur_fg_ansi + 8] : cur_fg_rgb;
+    u16 bg = cur_bg_rgb;
+    if (cur_dim) fg = dim_rgb565(fg, bg);
+    if (cur_rev) { u16 t = fg; fg = bg; bg = t; }
 
-    if (cp >= 0x20 && cp < 0x7F) {
+    if ((cp >= 0x20 && cp < 0x7F) || (cp <= 0xFFFF && find_ui_glyph8x16((u16)cp) >= 0)) {
         break_wide_at(row, col);
         screen[row][col].ch   = (u16)cp;
         screen[row][col].fg   = fg;
@@ -543,7 +619,7 @@ static void put_terminal_byte(u8 b) {
             esc_state = 2;
             esc_argc = 0;
             esc_val = 0;
-            for (int i = 0; i < 8; i++) esc_args[i] = 0;
+            for (int i = 0; i < 16; i++) esc_args[i] = 0;
         } else {
             esc_state = 0;
         }
@@ -552,7 +628,7 @@ static void put_terminal_byte(u8 b) {
     if (esc_state == 2) {
         if (b >= '0' && b <= '9') { esc_val = esc_val * 10 + (b - '0'); return; }
         if (b == ';') {
-            if (esc_argc < 7) esc_args[esc_argc++] = esc_val;
+            if (esc_argc < 15) esc_args[esc_argc++] = esc_val;
             esc_val = 0;
             return;
         }
@@ -588,9 +664,10 @@ static void term_reset_state(void) {
     for (int r = 0; r < ROWS; r++)
         for (int c = 0; c < COLS; c++) clear_cell_raw(r, c);
     row = col = 0;
-    cur_fg = CLR_DEFAULT_FG;
-    cur_bg = CLR_DEFAULT_BG;
-    cur_bold = cur_rev = 0;
+    cur_fg_rgb  = palette[CLR_DEFAULT_FG];
+    cur_bg_rgb  = palette[CLR_DEFAULT_BG];
+    cur_fg_ansi = CLR_DEFAULT_FG;
+    cur_bold = cur_dim = cur_rev = 0;
     esc_state = esc_val = esc_argc = 0;
     utf8_cp = 0; utf8_need = 0;
     ime_init(&ime);

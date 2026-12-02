@@ -1,0 +1,549 @@
+/* ============================================================================
+ * sw/linux/nx4_agent/nx4_ui.h — Claude Code-Style TrueColor TUI & Markdown Engine
+ * ----------------------------------------------------------------------------
+ * Designed for 100-col x 33-row 800x600 SVGA UTF-8 terminal (nx4_term) as well
+ * as standard modern TrueColor terminals (Windows Terminal / xterm / kitty).
+ *
+ * Visual Language:
+ *   - Warm Coral Brand Accent (#D97757) + Soft Slate Chrome (#384862)
+ *   - Seamless Rounded Boxes (╭─╮│╰╯) with exact UTF-8 display-width padding
+ *   - Signature Tool Cards: ● ToolName(args) + ⎿ result tree
+ *   - Muted Slate Thinking Blocks (◆ Thinking + continuous │ rail)
+ *   - Real-time Streaming Markdown (**bold**, `code`, ### heading, fenced code)
+ * ============================================================================ */
+#ifndef NX4_UI_H
+#define NX4_UI_H
+
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
+/* ---- TrueColor ANSI Theme (Claude Code warm-coral + deep-slate) ---- */
+#define C_RESET    "\033[0m"
+#define C_BOLD     "\033[1m"
+#define C_CORAL    "\033[38;2;217;119;87m"   /* Brand accent (#D97757) */
+#define C_CORAL_B  "\033[1;38;2;235;138;104m"
+#define C_BORDER   "\033[38;2;64;82;112m"    /* Soft box border (#405270) */
+#define C_RULE     "\033[38;2;46;60;84m"     /* Subtle horizontal rule */
+#define C_MUTED    "\033[38;2;130;146;172m"  /* Muted metadata / hints */
+#define C_THINK    "\033[38;2;138;154;180m"  /* Thinking text */
+#define C_THINK_H  "\033[1;38;2;166;184;212m"
+#define C_TEXT     "\033[38;2;230;237;245m"  /* Primary prose */
+#define C_WHITE_B  "\033[1;38;2;255;255;255m"
+#define C_CYAN     "\033[38;2;86;196;245m"   /* Prompt chevron / inline code */
+#define C_CYAN_B   "\033[1;38;2;118;216;255m"
+#define C_GREEN    "\033[38;2;74;222;128m"   /* Success ✓ / lit LED */
+#define C_GREEN_B  "\033[1;38;2;110;240;156m"
+#define C_AMBER    "\033[38;2;251;191;36m"   /* Warning / heading / badge */
+#define C_AMBER_B  "\033[1;38;2;255;210;92m"
+#define C_RED      "\033[38;2;248;113;113m"  /* Error ✗ */
+#define C_VIOLET   "\033[38;2;196;148;255m"  /* Keywords / model tag */
+#define C_CODE_BG  "\033[48;2;22;31;47m"     /* Elevated code surface */
+#define C_CARD_BG  "\033[48;2;20;28;43m"     /* Elevated card surface */
+
+/* UTF-8 Icons & Seamless Box Glyphs (all 1-column in nx4_term) */
+#define U_TL       "\xE2\x95\xAD" /* ╭ */
+#define U_TR       "\xE2\x95\xAE" /* ╮ */
+#define U_BR       "\xE2\x95\xAF" /* ╯ */
+#define U_BL       "\xE2\x95\xB0" /* ╰ */
+#define U_H        "\xE2\x94\x80" /* ─ */
+#define U_V        "\xE2\x94\x82" /* │ */
+#define U_ELBOW    "\xE2\x8E\xBF" /* ⎿ */
+#define U_PROMPT   "\xE2\x9D\xAF" /* ❯ */
+#define U_DOT      "\xE2\x97\x8F" /* ● */
+#define U_CIRCLE   "\xE2\x97\x8B" /* ○ */
+#define U_DIAMOND  "\xE2\x97\x86" /* ◆ */
+#define U_SPARK    "\xE2\x9C\xA6" /* ✦ */
+#define U_CHECK    "\xE2\x9C\x93" /* ✓ */
+#define U_CROSS    "\xE2\x9C\x97" /* ✗ */
+#define U_WARN     "\xE2\x9A\xA0" /* ⚠ */
+#define U_BULLET   "\xE2\x80\xA2" /* • */
+#define U_MIDDOT   "\xC2\xB7"     /* · */
+
+#define UI_COLS    96  /* Clean inner width inside 100-col 800x600 terminal */
+
+/* Decode one UTF-8 codepoint, advance *pp, return display column width (1 or 2) */
+static int ui_utf8_next(const char **pp, uint32_t *cp_out) {
+    const unsigned char *p = (const unsigned char *)(*pp);
+    uint32_t cp = 0;
+    if (*p == 0) { *cp_out = 0; return 0; }
+    if (*p < 0x80) {
+        cp = *p++;
+    } else if ((*p & 0xE0) == 0xC0 && p[1]) {
+        cp = ((uint32_t)(p[0] & 0x1F) << 6) | (p[1] & 0x3F);
+        p += 2;
+    } else if ((*p & 0xF0) == 0xE0 && p[1] && p[2]) {
+        cp = ((uint32_t)(p[0] & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+        p += 3;
+    } else if ((*p & 0xF8) == 0xF0 && p[1] && p[2] && p[3]) {
+        cp = ((uint32_t)(p[0] & 0x07) << 18) | ((uint32_t)(p[1] & 0x3F) << 12) |
+             ((uint32_t)(p[2] & 0x3F) << 6)  | (p[3] & 0x3F);
+        p += 4;
+    } else {
+        cp = *p++;
+    }
+    *pp = (const char *)p;
+    *cp_out = cp;
+
+    /* Half-width UI/Box/Icon glyphs match nx4_term ui_glyphs8x16.h */
+    if (cp < 0x80 || cp == 0x00B7 || cp == 0x2022 || cp == 0x23BF ||
+        (cp >= 0x2500 && cp <= 0x25FF) || (cp >= 0x26A0 && cp <= 0x28FF)) {
+        return 1;
+    }
+    if ((cp >= 0x2000 && cp <= 0x206F) || (cp >= 0x2E80 && cp <= 0x9FFF) ||
+        (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0xFE30 && cp <= 0xFE6F) ||
+        (cp >= 0xFF00 && cp <= 0xFFEF)) {
+        return 2;
+    }
+    return 1;
+}
+
+/* Compute visual column width of UTF-8 string, skipping ANSI CSI escape sequences */
+static int ui_display_width(const char *s) {
+    int w = 0;
+    while (*s) {
+        if (*s == '\033' && s[1] == '[') {
+            s += 2;
+            while (*s && !((*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z'))) s++;
+            if (*s) s++;
+            continue;
+        }
+        uint32_t cp = 0;
+        w += ui_utf8_next(&s, &cp);
+    }
+    return w;
+}
+
+static void ui_repeat(const char *s, int n) {
+    for (int i = 0; i < n; i++) fputs(s, stdout);
+}
+
+static void ui_rule(int width) {
+    fputs("  " C_RULE, stdout);
+    ui_repeat(U_H, width);
+    fputs(C_RESET "\n", stdout);
+}
+
+static void ui_box_top(const char *border_col, const char *title, int inner_w) {
+    fputs("  ", stdout);
+    fputs(border_col, stdout);
+    fputs(U_TL, stdout);
+    if (title && title[0]) {
+        int tw = ui_display_width(title);
+        fputs(U_H " ", stdout);
+        fputs(title, stdout);
+        fputs(border_col, stdout);
+        fputs(" ", stdout);
+        int rem = inner_w - tw - 3;
+        if (rem < 0) rem = 0;
+        ui_repeat(U_H, rem);
+    } else {
+        ui_repeat(U_H, inner_w);
+    }
+    fputs(U_TR C_RESET "\n", stdout);
+}
+
+static void ui_box_line(const char *border_col, const char *bg, const char *content, int inner_w) {
+    int cw = ui_display_width(content);
+    int pad = inner_w - cw;
+    if (pad < 0) pad = 0;
+    fputs("  ", stdout);
+    fputs(border_col, stdout);
+    fputs(U_V, stdout);
+    if (bg && bg[0]) fputs(bg, stdout);
+    fputs(content, stdout);
+    if (bg && bg[0]) fputs(bg, stdout);
+    ui_repeat(" ", pad);
+    fputs(C_RESET, stdout);
+    fputs(border_col, stdout);
+    fputs(U_V C_RESET "\n", stdout);
+}
+
+static void ui_box_bottom(const char *border_col, int inner_w) {
+    fputs("  ", stdout);
+    fputs(border_col, stdout);
+    fputs(U_BL, stdout);
+    ui_repeat(U_H, inner_w);
+    fputs(U_BR C_RESET "\n", stdout);
+}
+
+/* ---- Signature Claude Code Welcome Card ---- */
+static void ui_draw_banner(const char *model, const char *bridge_label,
+                           int thinking_on, int hw_live) {
+    char line1[512];
+    char line2[512];
+    const int W = 92;
+
+    fputs("\n", stdout);
+    ui_box_top(C_CORAL, NULL, W);
+
+    snprintf(line1, sizeof(line1),
+             "  " C_CORAL_B U_SPARK " Nexys4 Code" C_RESET C_CARD_BG
+             "  " C_MUTED U_MIDDOT "  " C_WHITE_B "RV32IMA-Sv32 100MHz Linux AI Agent" C_RESET C_CARD_BG
+             "        " C_VIOLET "%s" C_RESET C_CARD_BG " ",
+             model);
+    ui_box_line(C_CORAL, C_CARD_BG, line1, W);
+
+    snprintf(line2, sizeof(line2),
+             "    " C_MUTED "Tools: " C_GREEN "5 ready" C_MUTED " " U_MIDDOT
+             " Thinking: %s" C_MUTED " " U_MIDDOT
+             " HW: %s" C_MUTED " " U_MIDDOT
+             " Bridge: " C_CYAN "%.24s" C_RESET C_CARD_BG,
+             thinking_on ? C_AMBER "ON " : C_MUTED "OFF",
+             hw_live ? C_GREEN "Nexys4 MMIO" : C_AMBER "Host Sim",
+             bridge_label);
+    ui_box_line(C_CORAL, C_CARD_BG, line2, W);
+
+    ui_box_bottom(C_CORAL, W);
+    printf("  " C_MUTED "输入自然语言或 " C_CYAN "/help" C_MUTED " 查看命令 " U_MIDDOT
+           " " C_CYAN "/think" C_MUTED " 开关思考链 " U_MIDDOT
+           " " C_CYAN "/hw" C_MUTED " 硬件面板 " U_MIDDOT
+           " Ctrl+Space 切换中文拼音" C_RESET "\n\n");
+    fflush(stdout);
+}
+
+static void ui_draw_help_card(void) {
+    const int W = 92;
+    ui_box_top(C_BORDER, C_CYAN_B "命令与快捷参考" C_RESET, W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/think" C_TEXT "       切换 DeepSeek-V4.1-Flash 思考模式 (Thinking ON/OFF)", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/hw" C_TEXT "          查看开发板实时硬件面板 (16x LED / 8位数码管 / 开关 / 按键)", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/led <hex>" C_TEXT "   本地直控 16 颗 LED (例: /led 00ff 或 /led auto 恢复硬件心跳)", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/seg <hex>" C_TEXT "   本地直控 8 位七段数码管 (例: /seg 20261203 或 /seg pc 恢复实时PC)", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/status" C_TEXT "      检测 DeepSeek 桥接连通性与当前配置", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/demo" C_TEXT "        运行一次内置全流程演示 (思考链 + 硬件工具调用 + 代码卡片)", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/clear" C_TEXT "       清空屏幕与多轮对话上下文   " C_CYAN "/exit" C_TEXT " 退出返回 Shell", W);
+    ui_box_bottom(C_BORDER, W);
+    fputs("\n", stdout);
+    fflush(stdout);
+}
+
+static void ui_draw_hw_card(uint16_t led, uint8_t sw, uint8_t btn,
+                            uint32_t seg_val, int seg_sw_en, int hw_live) {
+    const int W = 92;
+    char l1[512];
+    char l2[512];
+    char l3[512];
+    char dots[384];
+    int p = 0;
+
+    for (int i = 15; i >= 0; i--) {
+        int on = (led >> i) & 1;
+        const char *tok = on ? (C_GREEN U_DOT) : (C_MUTED U_CIRCLE);
+        int len = (int)strlen(tok);
+        memcpy(dots + p, tok, (size_t)len);
+        p += len;
+        if (i == 8 || i == 4 || i == 12) dots[p++] = ' ';
+    }
+    dots[p] = 0;
+
+    ui_box_top(C_BORDER,
+               hw_live ? (C_GREEN_B "Nexys 4 DDR 实时硬件面板 (MMIO 0x10004000)" C_RESET)
+                       : (C_AMBER_B "Nexys 4 DDR 硬件面板 (主机虚拟模式)" C_RESET),
+               W);
+    snprintf(l1, sizeof(l1), "  " C_MUTED "LED[15:0]  " "%s" C_RESET C_CARD_BG "   " C_CYAN "0x%04X" C_RESET C_CARD_BG,
+             dots, (unsigned)led);
+    ui_box_line(C_BORDER, C_CARD_BG, l1, W);
+
+    snprintf(l2, sizeof(l2),
+             "  " C_MUTED "7-Seg 8位  " C_AMBER_B "[ %08X ]" C_RESET C_CARD_BG
+             "  (%s)     " C_MUTED "SW[7:0] " C_CYAN "0x%02X" C_MUTED "   BTN[4:0] " C_CYAN "0x%02X" C_RESET C_CARD_BG,
+             (unsigned)seg_val,
+             seg_sw_en ? C_GREEN "软件接管" C_RESET C_CARD_BG : C_MUTED "实时 PC" C_RESET C_CARD_BG,
+             (unsigned)sw, (unsigned)btn);
+    ui_box_line(C_BORDER, C_CARD_BG, l2, W);
+
+    snprintf(l3, sizeof(l3),
+             "  " C_MUTED "按键状态   BTNC:%d  BTNU:%d  BTNL:%d  BTNR:%d  BTND:%d" C_RESET C_CARD_BG,
+             (btn >> 0) & 1, (btn >> 1) & 1, (btn >> 2) & 1, (btn >> 3) & 1, (btn >> 4) & 1);
+    ui_box_line(C_BORDER, C_CARD_BG, l3, W);
+    ui_box_bottom(C_BORDER, W);
+    fputs("\n", stdout);
+    fflush(stdout);
+}
+
+/* ---- Prompt Framing ---- */
+static void ui_prompt_begin(void) {
+    ui_rule(94);
+    fputs("  " C_CORAL_B U_PROMPT C_RESET " ", stdout);
+    fflush(stdout);
+}
+
+static void ui_prompt_end(void) {
+    ui_rule(94);
+    fflush(stdout);
+}
+
+/* ---- Streaming Thinking Block (◆ Thinking + soft slate │ rail) ---- */
+typedef struct {
+    int active;
+    int col;
+} ui_think_t;
+
+static void ui_think_begin(ui_think_t *t) {
+    t->active = 1;
+    t->col = 0;
+    fputs("\n  " C_THINK_H U_DIAMOND " Thinking" C_MUTED " (DeepSeek-V4.1-Flash)" C_RESET "\n", stdout);
+    fputs("    " C_BORDER U_V " " C_THINK, stdout);
+    fflush(stdout);
+}
+
+static void ui_think_chunk(ui_think_t *t, const char *s) {
+    if (!t->active) ui_think_begin(t);
+    while (*s) {
+        if (*s == '\r') { s++; continue; }
+        if (*s == '\n') {
+            fputs(C_RESET "\n    " C_BORDER U_V " " C_THINK, stdout);
+            t->col = 0;
+            s++;
+            continue;
+        }
+        const char *start = s;
+        uint32_t cp = 0;
+        int w = ui_utf8_next(&s, &cp);
+        if (t->col + w > 88) {
+            fputs(C_RESET "\n    " C_BORDER U_V " " C_THINK, stdout);
+            t->col = 0;
+        }
+        fwrite(start, 1, (size_t)(s - start), stdout);
+        t->col += w;
+    }
+    fflush(stdout);
+}
+
+static void ui_think_end(ui_think_t *t) {
+    if (!t->active) return;
+    fputs(C_RESET "\n", stdout);
+    t->active = 0;
+    t->col = 0;
+    fflush(stdout);
+}
+
+/* ---- Signature Claude Code Tool Cards: ● Tool(args) + ⎿ output ---- */
+static void ui_tool_call(const char *name, const char *args, int first_in_group) {
+    if (first_in_group) fputs("\n", stdout);
+    printf("  " C_AMBER U_DOT C_RESET " " C_WHITE_B "%s" C_MUTED "(" C_CYAN "%s" C_MUTED ")" C_RESET "\n",
+           name, args ? args : "");
+    fflush(stdout);
+}
+
+static void ui_tool_result(int ok, const char *output) {
+    const char *icon = ok ? (C_GREEN U_CHECK) : (C_RED U_CROSS);
+    const char *p = output ? output : "";
+    int line_no = 0;
+    int extra_lines = 0;
+
+    if (!p[0]) {
+        printf("    " C_BORDER U_ELBOW "  %s " C_MUTED "(ok)" C_RESET "\n", icon);
+        fflush(stdout);
+        return;
+    }
+
+    while (*p) {
+        const char *eol = p;
+        while (*eol && *eol != '\n' && *eol != '\r') eol++;
+        if (line_no < 5) {
+            char seg[256];
+            int len = (int)(eol - p);
+            if (len > 220) len = 220;
+            memcpy(seg, p, (size_t)len);
+            seg[len] = 0;
+            if (line_no == 0) {
+                printf("    " C_BORDER U_ELBOW "  %s " C_TEXT "%s" C_RESET "\n", icon, seg);
+            } else {
+                printf("       " C_MUTED "%s" C_RESET "\n", seg);
+            }
+        } else {
+            extra_lines++;
+        }
+        line_no++;
+        p = eol;
+        if (*p == '\r') p++;
+        if (*p == '\n') p++;
+    }
+    if (extra_lines > 0) {
+        printf("       " C_MUTED "... (+%d 行已折叠)" C_RESET "\n", extra_lines);
+    }
+    fflush(stdout);
+}
+
+static int ui_confirm_modal(const char *tool, const char *detail, int tty_in) {
+    const int W = 92;
+    char title[128];
+    char body[512];
+    snprintf(title, sizeof(title), C_AMBER_B U_WARN " 需要确认执行 (%s)" C_RESET, tool);
+    snprintf(body, sizeof(body), "  " C_MUTED "命令: " C_WHITE_B "%.78s" C_RESET C_CARD_BG, detail);
+
+    fputs("\n", stdout);
+    ui_box_top(C_AMBER, title, W);
+    ui_box_line(C_AMBER, C_CARD_BG, body, W);
+    ui_box_line(C_AMBER, C_CARD_BG,
+                "  " C_GREEN_B "[y]" C_TEXT " 允许本次执行    " C_RED "[n]" C_TEXT " 拒绝执行 (默认拒绝)", W);
+    ui_box_bottom(C_AMBER, W);
+    fputs("  " C_AMBER U_PROMPT " 确认 [y/N]: " C_RESET, stdout);
+    fflush(stdout);
+
+    char ans[32];
+    if (!fgets(ans, sizeof(ans), stdin)) return 0;
+    if (!tty_in) {
+        size_t al = strlen(ans);
+        while (al > 0 && (ans[al - 1] == '\n' || ans[al - 1] == '\r')) ans[--al] = 0;
+        printf(C_WHITE_B "%s" C_RESET "\n", ans);
+    }
+    return (ans[0] == 'y' || ans[0] == 'Y');
+}
+
+/* ---- Streaming Markdown Renderer (for DeepSeek-V4.1-Flash replies) ---- */
+typedef struct {
+    int  started;
+    int  in_code;
+    char line_buf[512];
+    int  line_len;
+} ui_md_t;
+
+static void ui_md_init(ui_md_t *m) {
+    m->started  = 0;
+    m->in_code  = 0;
+    m->line_len = 0;
+    m->line_buf[0] = 0;
+}
+
+static void ui_md_render_inline(const char *s, int start_col, int max_col) {
+    int col = start_col;
+    int bold = 0;
+    int code = 0;
+    while (*s) {
+        if (!code && s[0] == '*' && s[1] == '*') {
+            bold ^= 1;
+            fputs(bold ? C_WHITE_B : (C_RESET C_TEXT), stdout);
+            s += 2;
+            continue;
+        }
+        if (s[0] == '`') {
+            code ^= 1;
+            fputs(code ? (C_CODE_BG C_CYAN) : (C_RESET C_TEXT), stdout);
+            s++;
+            continue;
+        }
+        const char *st = s;
+        uint32_t cp = 0;
+        int w = ui_utf8_next(&s, &cp);
+        if (col + w > max_col) {
+            fputs(C_RESET "\n    " C_TEXT, stdout);
+            if (bold) fputs(C_WHITE_B, stdout);
+            if (code) fputs(C_CODE_BG C_CYAN, stdout);
+            col = 4;
+        }
+        fwrite(st, 1, (size_t)(s - st), stdout);
+        col += w;
+    }
+    fputs(C_RESET "\n", stdout);
+}
+
+static void ui_md_flush_line(ui_md_t *m) {
+    m->line_buf[m->line_len] = 0;
+    const char *s = m->line_buf;
+
+    /* Fenced code block toggle: ```lang */
+    if (s[0] == '`' && s[1] == '`' && s[2] == '`') {
+        if (!m->in_code) {
+            const char *lang = s + 3;
+            while (*lang == ' ') lang++;
+            char hdr[96];
+            if (lang[0]) snprintf(hdr, sizeof(hdr), C_CYAN "%s" C_RESET, lang);
+            else         snprintf(hdr, sizeof(hdr), C_MUTED "code" C_RESET);
+            ui_box_top(C_BORDER, hdr, 90);
+            m->in_code = 1;
+        } else {
+            ui_box_bottom(C_BORDER, 90);
+            m->in_code = 0;
+        }
+        m->line_len = 0;
+        fflush(stdout);
+        return;
+    }
+
+    if (m->in_code) {
+        char code_line[256];
+        snprintf(code_line, sizeof(code_line), "  " C_CYAN "%.86s" C_RESET C_CODE_BG, s);
+        ui_box_line(C_BORDER, C_CODE_BG, code_line, 90);
+        m->line_len = 0;
+        fflush(stdout);
+        return;
+    }
+
+    if (!m->started && s[0] != 0) {
+        m->started = 1;
+        fputs("\n  " C_CORAL U_DOT " " C_TEXT, stdout);
+        if (s[0] == '#') {
+            while (*s == '#' || *s == ' ') s++;
+            fputs(C_AMBER_B, stdout);
+            ui_md_render_inline(s, 4, UI_COLS);
+        } else {
+            ui_md_render_inline(s, 4, UI_COLS);
+        }
+        m->line_len = 0;
+        fflush(stdout);
+        return;
+    }
+
+    if (s[0] == 0) {
+        if (m->started) fputs("\n", stdout);
+        m->line_len = 0;
+        fflush(stdout);
+        return;
+    }
+
+    if (s[0] == '#') {
+        while (*s == '#' || *s == ' ') s++;
+        fputs("    " C_AMBER_B, stdout);
+        ui_md_render_inline(s, 4, UI_COLS);
+    } else if ((s[0] == '-' || s[0] == '*') && s[1] == ' ') {
+        fputs("    " C_CORAL U_BULLET " " C_TEXT, stdout);
+        ui_md_render_inline(s + 2, 6, UI_COLS);
+    } else {
+        fputs("    " C_TEXT, stdout);
+        ui_md_render_inline(s, 4, UI_COLS);
+    }
+    m->line_len = 0;
+    fflush(stdout);
+}
+
+static void ui_md_chunk(ui_md_t *m, const char *s) {
+    while (*s) {
+        if (*s == '\r') { s++; continue; }
+        if (*s == '\n') {
+            ui_md_flush_line(m);
+            s++;
+            continue;
+        }
+        if (m->line_len < (int)sizeof(m->line_buf) - 2) {
+            m->line_buf[m->line_len++] = *s;
+        }
+        s++;
+    }
+}
+
+static void ui_md_finish(ui_md_t *m) {
+    if (m->line_len > 0) ui_md_flush_line(m);
+    if (m->in_code) {
+        ui_box_bottom(C_BORDER, 90);
+        m->in_code = 0;
+    }
+    fflush(stdout);
+}
+
+static void ui_draw_footer(const char *model, int tools_used,
+                           int elapsed_ms, int total_tok, int thinking_on) {
+    printf("  " C_MUTED U_SPARK " %s  " U_MIDDOT "  %d tools  " U_MIDDOT
+           "  %d.%ds  " U_MIDDOT "  %d tok  " U_MIDDOT "  Thinking %s" C_RESET "\n\n",
+           model, tools_used, elapsed_ms / 1000, (elapsed_ms % 1000) / 100,
+           total_tok, thinking_on ? "ON" : "OFF");
+    fflush(stdout);
+}
+
+static void ui_draw_error(const char *msg) {
+    printf("\n  " C_RED U_CROSS " 错误: %s" C_RESET "\n\n", msg);
+    fflush(stdout);
+}
+
+#endif /* NX4_UI_H */

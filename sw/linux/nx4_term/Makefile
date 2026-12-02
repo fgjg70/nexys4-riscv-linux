@@ -6,7 +6,7 @@ CFLAGS := -march=rv32ima_zicsr_zifencei -mabi=ilp32 -O2 -ffreestanding -fno-buil
 
 all: nx4_term.elf
 
-nx4_term.elf: start.S nx4_term.c nx4_kbd.h nx4_ime.h ascii_font8x16.h zh_font16.h zh_pinyin.h linux.ld
+nx4_term.elf: start.S nx4_term.c nx4_kbd.h nx4_ime.h ascii_font8x16.h ui_glyphs8x16.h zh_font16.h zh_pinyin.h linux.ld
 	$(CC) $(CFLAGS) -T linux.ld start.S nx4_term.c -o $@
 	$(CROSS)size $@
 
