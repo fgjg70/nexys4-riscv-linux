@@ -26,11 +26,11 @@
 
 		framebuffer0: framebuffer@87f00000 {
 			compatible = "simple-framebuffer";
-			reg = <0x87f00000 0x00096000>;
+			reg = <0x87f00000 0x000ea600>;
 			memory-region = <&framebuffer_reserved>;
-			width = <640>;
-			height = <480>;
-			stride = <1280>;
+			width = <800>;
+			height = <600>;
+			stride = <1600>;
 			format = "r5g6b5";
 			status = "okay";
 		};

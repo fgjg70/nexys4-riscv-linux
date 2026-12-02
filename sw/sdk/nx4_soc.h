@@ -44,8 +44,8 @@
 #define NX4_FB_BUF1_PHYS     0x87F00000u
 
 #define NX4_MMIO_SPAN        0x00006000u   /* 覆盖 0x1000_0000 .. 0x1000_5FFF (6 页) */
-#define NX4_FB_W             640u
-#define NX4_FB_H             480u
+#define NX4_FB_W             800u
+#define NX4_FB_H             600u
 #define NX4_FB_BYTES         (NX4_FB_W * NX4_FB_H * 2u)
 
 /* ---- 外设寄存器字节偏移 ---- */

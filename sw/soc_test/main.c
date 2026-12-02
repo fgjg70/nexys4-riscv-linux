@@ -417,11 +417,11 @@ static int test_stage2_periphs(void) {
     SPI_CTRL = 0x1u; /* CS_N=1, IRQ_EN=0 */
     PLIC_ENABLE = 0u;
 
-    /* VGA 640x480 寄存器探测 */
+    /* VGA 800x600 寄存器探测 */
     if ((VGA_CTRL & 0x7u) != 0x1u) return 72; /* 复位默认彩条使能 */
     VGA_FB_BASE = 0x82000000u;
     if (VGA_FB_BASE != 0x82000000u) return 73;
-    if (VGA_RES_ID  != 0x028001E0u) return 78; /* 640x480 只读标识 */
+    if (VGA_RES_ID  != 0x03200258u) return 78; /* 800x600 只读标识 */
 
     /* OV5640 寄存器与空 FIFO 探测 */
     if ((CAM_CTRL & 0x8u) == 0u) return 74; /* 复位默认 CAM_RST_N=1 */

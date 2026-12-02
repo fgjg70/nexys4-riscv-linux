@@ -86,7 +86,7 @@ if {[file exists $rom_hex]} {
 # 约束文件
 add_files -fileset constrs_1 -norecurse "$root_dir/fpga/nexys4_ddr/nexys4_ddr.xdc"
 
-# IP 1: Clocking Wizard (VCO=1200 MHz 精确整数分频: 200 MHz MIG / 25 MHz VGA / 24 MHz OV5640 / 100 MHz SoC)
+# IP 1: Clocking Wizard (VCO=1200 MHz 精确整数分频: 200 MHz MIG / 40 MHz SVGA / 24 MHz OV5640 / 100 MHz SoC)
 create_ip -name clk_wiz -vendor xilinx.com -library ip -module_name clk_wiz_0
 set_property -dict [list \
   CONFIG.PRIM_IN_FREQ {100.000} \
@@ -94,8 +94,8 @@ set_property -dict [list \
   CONFIG.CLKOUT1_REQUESTED_OUT_FREQ {200.000} \
   CONFIG.CLK_OUT1_PORT {clk_200m} \
   CONFIG.CLKOUT2_USED {true} \
-  CONFIG.CLKOUT2_REQUESTED_OUT_FREQ {25.000} \
-  CONFIG.CLK_OUT2_PORT {clk_25m} \
+  CONFIG.CLKOUT2_REQUESTED_OUT_FREQ {40.000} \
+  CONFIG.CLK_OUT2_PORT {clk_40m} \
   CONFIG.CLKOUT3_USED {true} \
   CONFIG.CLKOUT3_REQUESTED_OUT_FREQ {24.000} \
   CONFIG.CLK_OUT3_PORT {clk_24m} \

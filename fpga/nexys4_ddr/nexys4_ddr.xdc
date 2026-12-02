@@ -82,7 +82,7 @@ set_property -dict { PACKAGE_PIN E1    IOSTANDARD LVCMOS33 } [get_ports { SD_DAT
 set_property -dict { PACKAGE_PIN F1    IOSTANDARD LVCMOS33 } [get_ports { SD_DAT[2] }];
 set_property -dict { PACKAGE_PIN D2    IOSTANDARD LVCMOS33 } [get_ports { SD_DAT[3] }];
 
-## 板载 12-bit RGB444 VGA 接口 (640x480@60Hz)
+## 板载 12-bit RGB444 VGA 接口 (800x600@60Hz SVGA, 40 MHz)
 set_property -dict { PACKAGE_PIN A3    IOSTANDARD LVCMOS33 } [get_ports { VGA_R[0] }];
 set_property -dict { PACKAGE_PIN B4    IOSTANDARD LVCMOS33 } [get_ports { VGA_R[1] }];
 set_property -dict { PACKAGE_PIN C5    IOSTANDARD LVCMOS33 } [get_ports { VGA_R[2] }];
@@ -130,10 +130,10 @@ set_false_path -from [get_ports { CPU_RESETN SW[*] BTNC BTNU BTNL BTNR BTND PS2_
 set_false_path -to   [get_ports { LED[*] CA CB CC CD CE CF CG DP AN[*] PS2_CLK PS2_DATA UART_RXD_OUT SD_RESET SD_SCK SD_CMD SD_DAT[1] SD_DAT[2] SD_DAT[3] CAM_SIOC CAM_SIOD CAM_RST_N CAM_PWDN }];
 
 ## 跨时钟域异步组约束 (所有 CDC 均已由 ASYNC_REG 2-FF 同步器或格雷码 async_fifo 保护)
-## Round 4: clk_100m (SoC)、clk_25m (VGA)、ui_clk (MIG 75 MHz) 与 cam_pclk_pin 彼此独立异步
+## Round 4: clk_100m (SoC)、clk_40m (SVGA 800x600)、ui_clk (MIG 75 MHz) 与 cam_pclk_pin 彼此独立异步
 set_clock_groups -asynchronous \
   -group [get_clocks -of_objects [get_nets {clk_100m clk_200m clk_24m}]] \
-  -group [get_clocks -of_objects [get_nets clk_25m]] \
+  -group [get_clocks -of_objects [get_nets clk_40m]] \
   -group [get_clocks -of_objects [get_nets ui_clk]] \
   -group [get_clocks cam_pclk_pin];
 

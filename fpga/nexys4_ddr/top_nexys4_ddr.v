@@ -97,7 +97,7 @@ module top_nexys4_ddr (
   // ---- 时钟生成 IP (Vivado Clocking Wizard) ----
   wire clk_200m;
   wire clk_100m;
-  wire clk_25m;
+  wire clk_40m;
   wire clk_24m;
   wire mmcm_locked;
 
@@ -105,7 +105,7 @@ module top_nexys4_ddr (
     .clk_in1  (CLK100MHZ),
     .resetn   (CPU_RESETN),
     .clk_200m (clk_200m),
-    .clk_25m  (clk_25m),
+    .clk_40m  (clk_40m),
     .clk_24m  (clk_24m),
     .clk_100m (clk_100m),
     .locked   (mmcm_locked)
@@ -218,7 +218,7 @@ module top_nexys4_ddr (
   // VGA 像素时钟域 (25 MHz) 复位
   wire vga_rst_raw = !CPU_RESETN || !mmcm_locked;
   (* ASYNC_REG = "TRUE" *) reg [1:0] vga_rst_sync;
-  always @(posedge clk_25m or posedge vga_rst_raw) begin
+  always @(posedge clk_40m or posedge vga_rst_raw) begin
     if (vga_rst_raw) vga_rst_sync <= 2'b11;
     else             vga_rst_sync <= {vga_rst_sync[0], 1'b0};
   end
@@ -233,8 +233,8 @@ module top_nexys4_ddr (
   wire [31:0]  vga_fb_base;
   wire         vga_dma_underrun;
   wire         vga_px_active;
-  wire [9:0]   vga_px_x;
-  wire [9:0]   vga_px_y;
+  wire [10:0]  vga_px_x;
+  wire [10:0]  vga_px_y;
   wire [15:0]  vga_px_rgb565;
 
   wire         dma_rd_req;
@@ -297,7 +297,7 @@ module top_nexys4_ddr (
     .app_rd_data_valid   (app_rd_data_valid)
   );
 
-  // ---- 75 MHz MIG -> 25 MHz VGA RGB565 帧缓冲 Read DMA (128×128-bit 行异步 FIFO) ----
+  // ---- 75 MHz MIG -> 40 MHz SVGA RGB565 帧缓冲 Read DMA (256×128-bit 行异步 FIFO) ----
   vga_dma u_vga_dma (
     .dma_en_sys          (vga_dma_en),
     .fb_base_sys         (vga_fb_base),
@@ -309,7 +309,7 @@ module top_nexys4_ddr (
     .dma_rd_gnt          (dma_rd_gnt),
     .dma_rd_valid        (dma_rd_valid),
     .dma_rd_data         (dma_rd_data),
-    .vga_clk             (clk_25m),
+    .vga_clk             (clk_40m),
     .vga_rst             (vga_rst),
     .px_active           (vga_px_active),
     .px_x                (vga_px_x),
@@ -405,7 +405,7 @@ module top_nexys4_ddr (
     .spi_cs_n          (spi_cs_n),
     .sd_reset          (SD_RESET),
     .sd_cd_n           (SD_CD),
-    .vga_clk           (clk_25m),
+    .vga_clk           (clk_40m),
     .vga_rst           (vga_rst),
     .vga_dma_en        (vga_dma_en),
     .vga_fb_base       (vga_fb_base),

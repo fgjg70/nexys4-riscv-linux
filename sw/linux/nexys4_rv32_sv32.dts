@@ -8,7 +8,7 @@
 //   - PLIC      : 0x0C00_0000, 7 sources, Context 0 (M-mode) + Context 1 (S-mode)
 //   - NS16550A  : 0x1000_0000, reg-shift=2, reg-io-width=4, 100 MHz, IRQ 1
 //   - SiFive SPI: 0x1000_1100, sifive,spi0 (8B FIFO), 100 MHz, IRQ 2 -> mmc_spi (/dev/mmcblk0)
-//   - VGA FB0   : 0x87F0_0000 (640x480 r5g6b5, simple-framebuffer -> /dev/fb0 + fbcon)
+//   - VGA FB0   : 0x87F0_0000 (800x600 r5g6b5, simple-framebuffer -> /dev/fb0 + fbcon)
 //   - Board GPIO: 0x1000_4000 (29-bit LED[15:0]+SW[7:0]+BTN[4:0], brcm,bcm6345-gpio -> /dev/gpiochip0)
 //   - PS/2 KBD  : 0x1000_5000 (altr,ps2-1.0, USB-HID PIC24F 桥接, IRQ 5 -> atkbd + vt/fbcon)
 // 编译命令:
@@ -42,11 +42,11 @@
 
 		framebuffer0: framebuffer@87f00000 {
 			compatible = "simple-framebuffer";
-			reg = <0x87f00000 0x00096000>;
+			reg = <0x87f00000 0x000ea600>;
 			memory-region = <&framebuffer_reserved>;
-			width = <640>;
-			height = <480>;
-			stride = <1280>;
+			width = <800>;
+			height = <600>;
+			stride = <1600>;
 			format = "r5g6b5";
 			status = "okay";
 		};

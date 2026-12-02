@@ -5,7 +5,7 @@
 // tb_periph_stage2.v — Stage 2 Nexys 4 DDR 全部新增外设与 MIG 桥独立压测台
 // 纯 Verilog-2001，逐项覆盖:
 //   1) spi_master     : SPI Mode 0 环回收发、分频、CS_N/SD_RESET、W1C 中断
-//   2) vga_ctrl       : 640×480@60Hz VESA 整帧 HS/VS 时序、8 色彩条、RGB565 流模式、VSYNC CDC 中断
+//   2) vga_ctrl       : 800×600@60Hz VESA SVGA 整帧 HS/VS 时序、8 色彩条、RGB565 流模式、VSYNC CDC 中断
 //   3) ov5640_sccb    : 真实 16-bit 寄存器地址 SCCB 开漏写 + 两段式读回 + ACK 校验
 //   4) ov5640_capture : 真实异步 cam_pclk(33.3MHz)->sys_clk(50MHz) RGB565 打包 + async_fifo 弹出 + 帧中断
 //   5) mig_ddr2_bridge: 真实异步 100 MHz <-> 75 MHz 128-bit 双异步 FIFO 解耦桥 + 随机反压 +
@@ -32,7 +32,7 @@ module tb_periph_stage2;
     mig_clk     = 1'b0;
   end
   always #10    sys_clk     = ~sys_clk;      // 50.0 MHz
-  always #20    vga_clk     = ~vga_clk;      // 25.0 MHz
+  always #12.5  vga_clk     = ~vga_clk;      // 40.0 MHz (SVGA 800x600@60Hz)
   always #15    cam_pclk    = ~cam_pclk;     // 33.3 MHz (与 sys_clk 真正异步)
   always #5     mig_sys_clk = ~mig_sys_clk;  // 100.0 MHz (Round 4 SoC 主频)
   always #6.667 mig_clk     = ~mig_clk;      // 75.0 MHz (MIG ui_clk, 与 100 MHz 真正异步)
@@ -107,14 +107,14 @@ module tb_periph_stage2;
   endtask
 
   // ==========================================================================
-  // 2. VGA Controller (640x480@60Hz)
+  // 2. VGA Controller (800x600@60Hz SVGA)
   // ==========================================================================
   reg         vga_req, vga_we;
   reg  [31:0] vga_addr, vga_wdata;
   wire        vga_ack, vga_irq;
   wire [31:0] vga_rdata;
   wire        vga_px_active;
-  wire [9:0]  vga_px_x, vga_px_y;
+  wire [10:0] vga_px_x, vga_px_y;
   reg  [15:0] vga_px_rgb565;
   wire [3:0]  vga_r, vga_g, vga_b;
   wire        vga_hs, vga_vs;
@@ -688,21 +688,21 @@ module tb_periph_stage2;
   endtask
 
   // ==========================================================================
-  // 7. VGA Read DMA (75 MHz MIG -> 25 MHz VGA, 16x4 压缩帧三时钟域压测)
+  // 7. VGA Read DMA (75 MHz MIG -> 40 MHz SVGA, 16x4 压缩帧三时钟域压测)
   // ==========================================================================
   reg         dma_en_tb;
   reg  [31:0] dma_fb_base_tb;
   reg         dma_scan_en;
-  reg  [9:0]  dma_x, dma_y;
-  wire        dma_px_active = dma_scan_en && (dma_x < 10'd16) && (dma_y < 10'd4);
+  reg  [10:0] dma_x, dma_y;
+  wire        dma_px_active = dma_scan_en && (dma_x < 11'd16) && (dma_y < 11'd4);
   wire [15:0] dma_px_rgb565;
   wire        dma_underrun_tgl;
 
   vga_dma #(
-    .H_ACTIVE    (10'd16),
-    .V_ACTIVE    (10'd4),
-    .H_TOTAL     (10'd40),
-    .V_TOTAL     (10'd12),
+    .H_ACTIVE    (11'd16),
+    .V_ACTIVE    (11'd4),
+    .H_TOTAL     (11'd40),
+    .V_TOTAL     (11'd12),
     .FIFO_ADDR_W (4)
   ) u_vga_dma (
     .dma_en_sys          (dma_en_tb),
@@ -726,21 +726,21 @@ module tb_periph_stage2;
 
   always @(posedge vga_clk or posedge vga_rst) begin
     if (vga_rst) begin
-      dma_x <= 10'd0;
-      dma_y <= 10'd4;
+      dma_x <= 11'd0;
+      dma_y <= 11'd4;
     end
     else if (!dma_scan_en) begin
-      dma_x <= 10'd0;
-      dma_y <= 10'd4;
+      dma_x <= 11'd0;
+      dma_y <= 11'd4;
     end
     else begin
-      if (dma_x == 10'd39) begin
-        dma_x <= 10'd0;
-        if (dma_y == 10'd11) dma_y <= 10'd0;
-        else                 dma_y <= dma_y + 10'd1;
+      if (dma_x == 11'd39) begin
+        dma_x <= 11'd0;
+        if (dma_y == 11'd11) dma_y <= 11'd0;
+        else                 dma_y <= dma_y + 11'd1;
       end
       else begin
-        dma_x <= dma_x + 10'd1;
+        dma_x <= dma_x + 11'd1;
       end
     end
   end
@@ -998,35 +998,35 @@ module tb_periph_stage2;
     check_eq({31'd0, spi_cs_n}, 32'd1, "sifive_cs_off_high");
 
     // ------------------------------------------------------------------------
-    // Test 2: VGA 640x480@60Hz VESA 整帧时序 + 8 色彩条 + RGB565 流模式 + VSYNC IRQ
+    // Test 2: VGA 800x600@60Hz VESA SVGA 整帧时序 + 8 色彩条 + RGB565 流模式 + VSYNC IRQ
     // ------------------------------------------------------------------------
-    $display("[stage2] 2/5 Testing vga_ctrl (1 full VESA frame)...");
+    $display("[stage2] 2/5 Testing vga_ctrl (1 full VESA 800x600@60Hz SVGA frame)...");
     vga_mmio_wr(32'h00, 32'b101); // EN=1, MODE=0(彩条), VSYNC_IRQ_EN=1
     vga_mmio_wr(32'h08, 32'h8200_0000);
     vga_mmio_rd(32'h08, rd_val);
     check_eq(rd_val, 32'h8200_0000, "vga_fb_base");
     vga_mmio_rd(32'h0C, rd_val);
-    check_eq(rd_val, 32'h0280_01E0, "vga_res_id_640x480");
+    check_eq(rd_val, 32'h0320_0258, "vga_res_id_800x600");
 
-    // 扫描第一行核对 8 色彩条与 HS 脉宽 (96 像素)
+    // 扫描第一行核对 8 色彩条 (每条 100 像素) 与正极性 HS 脉宽 (128 像素)
     hs_low_cnt = 0;
-    for (k = 0; k < 800; k = k + 1) begin
+    for (k = 0; k < 1056; k = k + 1) begin
       @(posedge vga_clk);
       #1;
-      if (vga_px_y == 10'd0) begin
-        if (vga_px_x == 10'd10)  check_eq({20'd0, vga_r, vga_g, vga_b}, 32'hFFF, "vga_bar0_white");
-        if (vga_px_x == 10'd100) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'hFF0, "vga_bar1_yellow");
-        if (vga_px_x == 10'd180) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h0FF, "vga_bar2_cyan");
-        if (vga_px_x == 10'd260) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h0F0, "vga_bar3_green");
-        if (vga_px_x == 10'd340) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'hF0F, "vga_bar4_magenta");
-        if (vga_px_x == 10'd420) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'hF00, "vga_bar5_red");
-        if (vga_px_x == 10'd500) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h00F, "vga_bar6_blue");
-        if (vga_px_x == 10'd600) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h000, "vga_bar7_black");
-        if (vga_px_x == 10'd700) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h000, "vga_hblank_zero");
+      if (vga_px_y == 11'd0) begin
+        if (vga_px_x == 11'd10)  check_eq({20'd0, vga_r, vga_g, vga_b}, 32'hFFF, "vga_bar0_white");
+        if (vga_px_x == 11'd110) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'hFF0, "vga_bar1_yellow");
+        if (vga_px_x == 11'd210) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h0FF, "vga_bar2_cyan");
+        if (vga_px_x == 11'd310) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h0F0, "vga_bar3_green");
+        if (vga_px_x == 11'd410) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'hF0F, "vga_bar4_magenta");
+        if (vga_px_x == 11'd510) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'hF00, "vga_bar5_red");
+        if (vga_px_x == 11'd610) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h00F, "vga_bar6_blue");
+        if (vga_px_x == 11'd710) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h000, "vga_bar7_black");
+        if (vga_px_x == 11'd850) check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h000, "vga_hblank_zero");
       end
-      if (!vga_hs) hs_low_cnt = hs_low_cnt + 1;
+      if (vga_hs) hs_low_cnt = hs_low_cnt + 1;
     end
-    check_eq(hs_low_cnt, 32'd96, "vga_hs_width_96");
+    check_eq(hs_low_cnt, 32'd128, "vga_hs_width_128");
 
     // 切换 MODE=1 验证 RGB565 -> RGB444 截位通路 (0x07E0 纯绿 -> 0x0F0)
     vga_px_rgb565 = 16'h07E0;
@@ -1035,14 +1035,14 @@ module tb_periph_stage2;
     #1;
     check_eq({20'd0, vga_r, vga_g, vga_b}, 32'h0F0, "vga_stream_rgb565_green");
 
-    // 跑完剩余 524 行验证 VS 脉宽 (2 行 = 1600 像素) 与 VSYNC 跨时钟域中断
+    // 跑完剩余 627 行验证正极性 VS 脉宽 (4 行 = 4224 像素) 与 VSYNC 跨时钟域中断
     vs_low_cnt = 0;
-    for (k = 0; k < (524 * 800); k = k + 1) begin
+    for (k = 0; k < (627 * 1056); k = k + 1) begin
       @(posedge vga_clk);
       #1;
-      if (!vga_vs) vs_low_cnt = vs_low_cnt + 1;
+      if (vga_vs) vs_low_cnt = vs_low_cnt + 1;
     end
-    check_eq(vs_low_cnt, 32'd1600, "vga_vs_width_2lines");
+    check_eq(vs_low_cnt, 32'd4224, "vga_vs_width_4lines");
 
     repeat (10) @(posedge sys_clk);
     check_eq({31'd0, vga_irq}, 32'd1, "vga_vsync_irq");

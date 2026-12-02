@@ -14,13 +14,16 @@ import fdt
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output-dir', type=Path, default=root/'hardware_4cff6a5/flash_20261202/sd_autoboot')
 parser.add_argument('--base-dtb', type=Path)
+parser.add_argument('--terminal', type=Path, default=None, help='Override terminal ELF (e.g. sw/linux/nx4_term/nx4_term.elf)')
+parser.add_argument('--100mhz', dest='mhz100', action='store_true', help='Patch DTB for 100 MHz CPU + 800x600 SVGA framebuffer')
 args = parser.parse_args()
 out = args.output_dir.resolve()
 out.mkdir(parents=True, exist_ok=True)
 kernel = (root/'sv32_linux_75/linux-6.19.5.Image').read_bytes()
 assert hashlib.sha256(kernel).hexdigest() == 'd5800f5b95c766c811f6bf6f2e5888c79bb92b8cae9f4bdbf9d2feb61c0c18a2'
 firmware = (root/'opensbi-v1.5.1-verified/build/platform/generic/firmware/fw_jump.bin').read_bytes()
-terminal = (root/'linux_ui/rvui_upstream.elf').read_bytes()
+terminal_path = args.terminal.resolve() if args.terminal else (root/'linux_ui/rvui_upstream.elf')
+terminal = terminal_path.read_bytes()
 init = b'''#!/bin/sh
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
@@ -59,12 +62,26 @@ legacy_dtb = root/'hardware_4cff6a5/program_20261202/linux619_80mhz.dtb'
 recorded_dtb = root/'hardware_4cff6a5/flash_20261202/linux_runtime/linux619_80mhz.dtb'
 base_dtb = args.base_dtb or (legacy_dtb if legacy_dtb.is_file() else recorded_dtb)
 tree = fdt.parse_dtb(base_dtb.read_bytes())
-if tree.get_property('clock-frequency', '/cpus/cpu@0').data != [80000000] or tree.get_property('timebase-frequency', '/cpus').data != [800000]:
-    raise RuntimeError('Autoboot image requires the validated 80 MHz hardware device tree')
+if args.mhz100:
+    cpu_hz, tb_hz = 100000000, 1000000
+    tree.set_property('model', 'Nexys 4 DDR RV32IMA-Sv32 Linux SoC (100 MHz)', '/')
+    tree.set_property('clock-frequency', cpu_hz, '/clock-100m')
+    tree.set_property('clock-frequency', cpu_hz, '/cpus/cpu@0')
+    tree.set_property('timebase-frequency', tb_hz, '/cpus')
+    tree.set_property('clock-frequency', cpu_hz, '/soc/serial@10000000')
+    tree.set_property('reg', [0x87F00000, 0x000EA600], '/chosen/framebuffer@87f00000')
+    tree.set_property('width', 800, '/chosen/framebuffer@87f00000')
+    tree.set_property('height', 600, '/chosen/framebuffer@87f00000')
+    tree.set_property('stride', 1600, '/chosen/framebuffer@87f00000')
+    dtb = out/'linux619_autoboot_100mhz_svga.dtb'
+else:
+    cpu_hz, tb_hz = 80000000, 800000
+    if tree.get_property('clock-frequency', '/cpus/cpu@0').data != [80000000] or tree.get_property('timebase-frequency', '/cpus').data != [800000]:
+        raise RuntimeError('Autoboot image requires the validated 80 MHz hardware device tree')
+    dtb = out/'linux619_autoboot_80mhz.dtb'
 tree.set_property('linux,initrd-start', initrd_address, '/chosen')
 tree.set_property('linux,initrd-end', initrd_address+len(archive), '/chosen')
 tree.set_property('bootargs', 'console=hvc0 earlycon=sbi keep_bootcon root=/dev/ram0 rdinit=/nx4/init loglevel=5', '/chosen')
-dtb = out/'linux619_autoboot_80mhz.dtb'
 dtb.write_bytes(tree.to_dtb(version=17))
 dtb.with_suffix('.dts').write_text(tree.to_dts(), encoding='utf-8')
 assert len(firmware) < 0x400000 and 0x400000+len(kernel) < initrd_address-0x80000000
@@ -93,7 +110,9 @@ summary = {
     'terminal_sha256': hashlib.sha256(terminal).hexdigest(),
     'overlay_sha256': hashlib.sha256(archive).hexdigest(),
     'dtb_sha256': hashlib.sha256(dtb.read_bytes()).hexdigest(),
-    'cpu_clock_hz': 80000000, 'clint_timebase_hz': 800000,
+    'cpu_clock_hz': cpu_hz, 'clint_timebase_hz': tb_hz,
+    'vga_resolution': '800x600' if args.mhz100 else '640x480',
+    'terminal_source': str(terminal_path),
     'initrd_address': hex(initrd_address), 'entry': hex(header[7]),
     'image_bytes': len(image), 'image_sha256': hashlib.sha256(image).hexdigest(),
     'intended_behavior': 'Boot existing Linux and start VGA/keyboard terminal from a separate initramfs overlay',

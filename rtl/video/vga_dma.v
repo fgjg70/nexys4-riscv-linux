@@ -1,26 +1,26 @@
 `timescale 1ns/1ps
 
 // ============================================================================
-// vga_dma.v — 75 MHz MIG 128-bit -> 25 MHz VGA RGB565 帧缓冲 Read DMA (纯 Verilog-2001)
+// vga_dma.v — 75 MHz MIG 128-bit -> 40 MHz SVGA RGB565 帧缓冲 Read DMA (纯 Verilog-2001)
 // ----------------------------------------------------------------------------
 // 架构要点 (零侵入 100 MHz CPU 路径，完美对接 Linux simple-framebuffer r5g6b5):
-//   1) 128 × 128-bit (2 KB = 1,024 像素 = 1.6 条 640px 扫描行) BRAM 异步 FIFO:
-//        - 复用已签核 async_fifo.v (零厂商原语，推断 2×RAMB36E1 / 4×RAMB18E1)
+//   1) 256 × 128-bit (4 KB = 2,048 像素 = 2.56 条 800px 扫描行) BRAM 异步 FIFO:
+//        - 复用已签核 async_fifo.v (零厂商原语，推断 RAMB36E1)
 //   2) 帧同步与无撕裂预填充:
-//        - 行 V_ACTIVE (480): VGA 侧清空 FIFO 中任何残余陈旧字 (<=128 拍)，杜绝开关/切换错位
+//        - 行 V_ACTIVE (600): VGA 侧清空 FIFO 中任何残余陈旧字 (<=256 拍)，杜绝开关/切换错位
 //        - 行 V_ACTIVE+1, px_x==0: 翻转 frame_start_tgl -> MIG 侧锁存 fb_base[26:4] 并在剩余
-//          44 行 VBLANK (~1.4 ms) 内将 FIFO 预填满至 1,024 像素
+//          27 行 VBLANK (~0.71 ms) 内将 FIFO 预填满至 2,048 像素
 //        - 行 V_TOTAL-1, px_x==H_TOTAL-3: 提前预读首组 8 像素 (128-bit) 装入 px_buf
 //        - 有效扫描期每像素右移 16-bit (小端 pixel0=bits[15:0])，在 px_idx==6 时预取下组 8 像素，
-//          全帧精确匹配 (H_ACTIVE*V_ACTIVE)/8 次读突发 (640x480 = 38,400 次)，零气泡、零偏移！
+//          全帧精确匹配 (H_ACTIVE*V_ACTIVE)/8 次读突发 (800x600 = 60,000 次)，零气泡、零偏移！
 // ============================================================================
 
 module vga_dma #(
-  parameter [9:0] H_ACTIVE    = 10'd640,
-  parameter [9:0] V_ACTIVE    = 10'd480,
-  parameter [9:0] H_TOTAL     = 10'd800,
-  parameter [9:0] V_TOTAL     = 10'd525,
-  parameter       FIFO_ADDR_W = 7        // 深度 128 × 128-bit = 1,024 像素
+  parameter [10:0] H_ACTIVE    = 11'd800,
+  parameter [10:0] V_ACTIVE    = 11'd600,
+  parameter [10:0] H_TOTAL     = 11'd1056,
+  parameter [10:0] V_TOTAL     = 11'd628,
+  parameter        FIFO_ADDR_W = 8        // 深度 256 × 128-bit = 2,048 像素 (2.56 条 800px 扫描行)
 )(
   // 来自 vga_ctrl 的控制输入 (sys_clk 域，准静态)
   input  wire         dma_en_sys,
@@ -36,17 +36,17 @@ module vga_dma #(
   input  wire         dma_rd_valid,
   input  wire [127:0] dma_rd_data,
 
-  // 25 MHz VGA 像素时钟域 (对接 vga_ctrl px_*)
+  // 40 MHz SVGA 像素时钟域 (对接 vga_ctrl px_*)
   input  wire         vga_clk,
   input  wire         vga_rst,
   input  wire         px_active,
-  input  wire [9:0]   px_x,
-  input  wire [9:0]   px_y,
+  input  wire [10:0]  px_x,
+  input  wire [10:0]  px_y,
   output wire [15:0]  px_rgb565,
   output reg          underrun_tgl
 );
 
-  localparam [15:0] TOTAL_BURSTS = (H_ACTIVE * V_ACTIVE) / 8;
+  localparam [16:0] TOTAL_BURSTS = (H_ACTIVE * V_ACTIVE) / 8;
 
   // ==========================================================================
   // 1. 128-bit 双时钟行异步 FIFO (mig_clk 75 MHz -> vga_clk 25 MHz)
@@ -88,10 +88,10 @@ module vga_dma #(
   reg         preload_pend;
   reg         refill_pend;
 
-  wire vblank_drain  = (px_y == V_ACTIVE) && (px_x < 10'd256);
-  wire vblank_kick   = (px_y == (V_ACTIVE + 10'd1)) && (px_x == 10'd0);
-  wire preload_cycle = (px_y == (V_TOTAL - 10'd1)) && (px_x == (H_TOTAL - 10'd3));
-  wire last_group    = (px_y == (V_ACTIVE - 10'd1)) && (px_x >= (H_ACTIVE - 10'd8));
+  wire vblank_drain  = (px_y == V_ACTIVE);
+  wire vblank_kick   = (px_y == (V_ACTIVE + 11'd1)) && (px_x == 11'd0);
+  wire preload_cycle = (px_y == (V_TOTAL - 11'd1))  && (px_x == (H_TOTAL - 11'd3));
+  wire last_group    = (px_y == (V_ACTIVE - 11'd1)) && (px_x >= (H_ACTIVE - 11'd8));
   wire need_refill   = en_v2 && px_active && px_loaded && (px_idx == 3'd6) && !last_group;
   wire need_preload  = en_v2 && preload_cycle;
 
@@ -119,7 +119,7 @@ module vga_dma #(
       preload_pend <= 1'b0;
 
       // 帧尾 VBLANK 行 0 清空陈旧像素并复位本地解包状态
-      if (px_y == V_ACTIVE && px_x == 10'd0) begin
+      if (px_y == V_ACTIVE && px_x == 11'd0) begin
         px_loaded   <= 1'b0;
         px_idx      <= 3'd0;
         refill_pend <= 1'b0;
@@ -186,13 +186,16 @@ module vga_dma #(
   reg        d_state;
   reg [3:0]  in_flight;
   reg [22:0] cur_line;      // 16 字节对齐行地址 (byte_addr[26:4])
-  reg [15:0] bursts_left;
+  reg [16:0] bursts_left;
+
+  wire [10:0] fifo_level_ext = {{(11 - FIFO_ADDR_W - 1){1'b0}}, fifo_wr_level};
+  wire [10:0] fifo_cap_ext   = (11'd1 << FIFO_ADDR_W);
 
   assign dma_rd_req  = (d_state == D_RUN) && en_m2 && (in_flight < 4'd8) &&
-                       (bursts_left != 16'd0) && !fifo_wr_full &&
-                       ((fifo_wr_level + in_flight) < (1 << FIFO_ADDR_W));
+                       (bursts_left != 17'd0) && !fifo_wr_full &&
+                       ((fifo_level_ext + {7'd0, in_flight}) < fifo_cap_ext);
   assign dma_rd_addr = {1'b0, cur_line, 3'b000};
-  assign fifo_wr_en  = (d_state == D_RUN) && (in_flight != 0) && dma_rd_valid;
+  assign fifo_wr_en  = (d_state == D_RUN) && (in_flight != 4'd0) && dma_rd_valid;
 
   always @(posedge mig_clk or posedge mig_rst) begin
     if (mig_rst) begin
@@ -204,7 +207,7 @@ module vga_dma #(
       d_state     <= D_IDLE;
       in_flight   <= 4'd0;
       cur_line    <= 23'h7F0000;
-      bursts_left <= 16'd0;
+      bursts_left <= 17'd0;
     end
     else begin
       en_m1 <= dma_en_sys;
@@ -225,8 +228,8 @@ module vga_dma #(
 
         D_RUN: begin
           if (dma_rd_req && dma_rd_gnt) begin
-            cur_line  <= cur_line + 23'd1;
-            bursts_left <= bursts_left - 16'd1;
+            cur_line    <= cur_line + 23'd1;
+            bursts_left <= bursts_left - 17'd1;
           end
 
           case ({dma_rd_req && dma_rd_gnt, fifo_wr_en})
@@ -234,7 +237,7 @@ module vga_dma #(
             2'b01: in_flight <= in_flight - 4'd1;
             default: ;
           endcase
-          if ((in_flight == 0) && ((bursts_left == 16'd0) || !en_m2)) begin
+          if ((in_flight == 4'd0) && ((bursts_left == 17'd0) || !en_m2)) begin
             d_state <= D_IDLE;
           end
         end

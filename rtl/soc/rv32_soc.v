@@ -13,7 +13,7 @@
 //   - plic           : 标准最小 RISC-V PLIC (0x0C00_0000, Source 1..7)
 //   - uart_16550     : 标准 NS16550A 串口 (0x1000_0000, PLIC Source 1)
 //   - spi_master     : SPI Mode 0 microSD (0x1000_1000, PLIC Source 2)
-//   - vga_ctrl       : 640×480@60Hz 12-bit VGA (0x1000_2000, PLIC Source 3)
+//   - vga_ctrl       : 800×600@60Hz 12-bit VGA (0x1000_2000, PLIC Source 3)
 //   - ov5640_capture : JA+JB Pmod OV5640 SCCB/DVP (0x1000_3000, PLIC Source 4)
 //   - gpio_mmio      : 29-bit GPIO (LED/SW/BTN) + 7 段数码管控制 (0x1000_4000)
 //   - ps2_kbd        : USB-HID -> PS/2 键盘控制器 (0x1000_5000, PLIC Source 5, altr,ps2-1.0)
@@ -61,8 +61,8 @@ module rv32_soc #(
   output wire [31:0] vga_fb_base,
   input  wire        vga_dma_underrun,
   output wire        vga_px_active,
-  output wire [9:0]  vga_px_x,
-  output wire [9:0]  vga_px_y,
+  output wire [10:0] vga_px_x,
+  output wire [10:0] vga_px_y,
   input  wire [15:0] vga_px_rgb565,
   output wire [3:0]  vga_r,
   output wire [3:0]  vga_g,

@@ -1,7 +1,7 @@
 /* ============================================================================
  * vga_mandelbrot.c — 板载自托管 C (shecc / cc) 定点曼德布洛特分形 VGA 渲染器
  * ----------------------------------------------------------------------------
- * 纯整数 12-bit 定点运算 (零浮点、零外部库)，直接渲染 640x480 RGB565 彩色分形至 /dev/fb0!
+ * 纯整数 12-bit 定点运算 (零浮点、零外部库)，直接渲染 800x600 RGB565 彩色分形至 /dev/fb0!
  * 在 Nexys 4 DDR Linux Shell 上脱机编译运行:
  *   cc -o mandel /root/examples/vga_mandelbrot.c
  *   ./mandel
@@ -22,7 +22,7 @@ int pack_rgb565(int r, int g, int b)
 int main()
 {
     FILE *fb = fopen("/dev/fb0", "w");
-    char line[1280]; /* 640 像素 * 2 字节 (RGB565 小端) */
+    char line[1600]; /* 800 像素 * 2 字节 (RGB565 小端) */
     int py;
     int px;
 
@@ -31,13 +31,13 @@ int main()
         return 1;
     }
 
-    printf("[mandel] Rendering 640x480 RGB565 Mandelbrot on RV32IMA...\n");
+    printf("[mandel] Rendering 800x600 RGB565 Mandelbrot on RV32IMA...\n");
 
     /* 固定小数点尺度: 1.0 == 4096 (1 << 12) */
-    for (py = 0; py < 480; py += 1) {
-        int ci = -4915 + (py * 9830) / 480; /* [-1.20, +1.20] */
-        for (px = 0; px < 640; px += 1) {
-            int cr = -9011 + (px * 13107) / 640; /* [-2.20, +1.00] */
+    for (py = 0; py < 600; py += 1) {
+        int ci = -4915 + (py * 9830) / 600; /* [-1.20, +1.20] */
+        for (px = 0; px < 800; px += 1) {
+            int cr = -9011 + (px * 13107) / 800; /* [-2.20, +1.00] */
             int zr = 0;
             int zi = 0;
             int iter = 0;
@@ -66,7 +66,7 @@ int main()
             line[px * 2]     = col & 255;
             line[px * 2 + 1] = (col >> 8) & 255;
         }
-        fwrite(line, 1, 1280, fb);
+        fwrite(line, 1, 1600, fb);
     }
 
     fclose(fb);
