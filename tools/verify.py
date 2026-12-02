@@ -6,9 +6,9 @@ Compiles strictly WITHOUT SystemVerilog flags (no `-sv` / `--sv`) to guarantee
 pure Verilog compliance across ModelSim and Vivado xsim.
 
 Usage:
-    python tools/verify.py                 # Default radix-2 RV32IMA regression (15 tests)
-    python tools/verify.py --radix4        # Same 15 tests with +define+DIV_RADIX4
-    python tools/verify.py --all-modes     # Run both radix-2 and DIV_RADIX4 (30 tests total)
+    python tools/verify.py                 # Default radix-2 RV32IMA regression (16 tests)
+    python tools/verify.py --radix4        # Same 16 tests with +define+DIV_RADIX4
+    python tools/verify.py --all-modes     # Run both radix-2 and DIV_RADIX4 (32 tests total)
     python tools/verify.py --sim msim      # Force ModelSim
     python tools/verify.py --sim xsim      # Force Vivado xsim
     python tools/verify.py --only tb_core_amo
@@ -191,6 +191,17 @@ TESTS = [
         "files": LINUX_SOC_RTL + ["sim/tb_linux_soc.v"],
         "plusargs": [
             "ram=sim/prog/sv32_test.hex",
+            "ram_lat=4",
+            "max_cycles=500000",
+        ],
+        "pass_marker": "RESULT : PASS",
+    },
+    {
+        "name": "tb_soc_pipe_hazards",
+        "top": "tb_linux_soc",
+        "files": LINUX_SOC_RTL + ["sim/tb_linux_soc.v"],
+        "plusargs": [
+            "ram=sim/prog/pipe_hazards.hex",
             "ram_lat=4",
             "max_cycles=500000",
         ],

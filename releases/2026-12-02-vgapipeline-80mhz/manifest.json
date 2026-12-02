@@ -1,9 +1,12 @@
 {
-  ".gitattributes": "8b9c3028d6467ff3be7c793141927841d70f47f52d0590677438f488ca154992",
+  ".gitattributes": "50b8945a29c1090ea744b8f1b761eb4af6136f91203cf5850bc9a915270532eb",
   "build_record.json": "a7fa81e7dd7c143bb182b5f71e709628d942dd6c2fbb3f53c232c9d5015340f1",
   "call_retire_fixed.log": "dc793b7c168be6628b3d7220cff0a517ff87fca9afbb5cae0e060b9dbeed21fb",
   "call_retire_original.log": "8cfdaf68b91bd67b2e388d360d847f313810665ccef69f47f19989d1eef4d3a2",
+  "finalize_vga80.tcl": "4569e071abdbd164e13823856acae5dc01c0371a24f12d8b3d0eb51fa87c26cd",
   "linux_hold_fix_reference.log": "3729243dd854ff159088332b9d9f02c1eb0802ba307ec94c7c21259c5ce3ab59",
+  "README.md": "c13862c8efe23d21223cdd3093e4aa097b8b29f7e3f20d1bd46e38af61056c36",
+  "rebuild.py": "0a2a8c480830f13364a325de2e20bcdd904ce5ea5c17b6be7d7a400b3cc9165d",
   "regression.log": "aa1613109b94322ce9486aeb8df354149b19efee6805c9a372f86bd9f08a3d9c",
   "routed.dcp": "f3bbe09d680a837d7ee3544bd5f7931d65ad193453b66213fcb8ecbffd81b336",
   "SHA256SUMS": "270e360c812bf84e9e940dcc590aacc97577025ebbc78c339cdda063100e2f4b",

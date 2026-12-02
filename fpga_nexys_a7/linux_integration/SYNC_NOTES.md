@@ -1,29 +1,11 @@
-# 2026-12-01 source synchronization
+# 2026-12-02 integration synchronization
 
-This directory contains the local Nexys integration source updates, including
-legacy RVComp camera/GPU/gesture/keyboard experiments, the terminal erase fix,
-upstream build and UART boot helpers, and CPU boot diagnostics. Generated Vivado
-projects, toolchains, binary images, and machine backups are kept locally.
+The integration directory includes the latest local build, boot, terminal, CPU diagnostic and VGA regression helpers. Tool installations, generated simulation work directories and workstation backups remain local.
 
-The scripts preserve the original workspace layout: `nexys4-riscv-linux/` was a
-separate checkout beside these integration scripts. For that layout, clone the
-required revision there; the historical build wrapper intentionally requires
-90f62b5 and accepts only its documented one-line redirect fix. For current
-repository builds use the root README and `fpga/nexys4_ddr/build_project.tcl`.
-Do not treat historical timing or hardware records as validation of newer RTL.
+The root RTL combines upstream `c3fba82` (including `71d5803` CPU fixes) with the local VGA pipeline changes. The upstream CPU implementation is retained in full: it already includes and supersedes the local stalled-call fix. The archived 80 MHz hardware was built before these additional upstream CPU changes; its results must not be attributed to the merged root RTL.
 
-The CPU fix in the root `rtl/cpu/rv32_cpu.v` gates branch redirects with
-`id_ex_valid`. The predicted-call refill reproducer fails on the original
-90f62b5 CPU and passes with that fix. Archived regression results are 15/15
-for each division mode. Original records and reproduction sources are in
-`hardware_90f62b5/`. The latest recorded board result reached OpenSBI but did
-not confirm a Linux banner or shell; see `bootfix/linux619_boot_summary.json`.
+The board-validated 80 MHz bitstream, flash image, routed checkpoint, exact source inputs, checksums and historical signoff are in `../../releases/2026-12-02-vgapipeline-80mhz/`. Use its `rebuild.py` for the archived hardware. Linux 6.19.5 boot, shell, terminal process and five VGA status samples passed. Physical display confirmation is pending; SD and Flash were not written.
 
-## Validation after incorporating upstream ac77f6c
+The original integration wrappers preserve the workstation layout with a separate `nexys4-riscv-linux/` checkout beside the scripts. Their fixed revision guards intentionally reject newer source versions. For current root RTL builds use the root README; for the board-validated archive use the release rebuild entry point.
 
-- Vivado xsim strict regression: radix-2 15/15 PASS; DIV_RADIX4 15/15 PASS.
-- Predicted-call instruction-cache refill reproducer: 1/1 PASS with DIV_RADIX4.
-- Terminal erase/redraw production-code regression: PASS.
-- Syntax parsing for all 26 synchronized Python files: PASS.
-- FPGA implementation and board/Linux shell validation were not rerun for
-  this combined revision; historical records above retain their original scope.
+Merged-source verification results are recorded in `docs/SYNC_2026-12-02.md`.

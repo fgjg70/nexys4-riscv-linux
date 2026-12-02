@@ -13,3 +13,10 @@
 *.prj text eol=lf
 *.ps1 text eol=crlf
 *.bat text eol=crlf
+
+*.Image -text -diff
+*.elf -text -diff
+*.bin -text -diff
+*.bit -text -diff
+*.dtb -text -diff
+*.dcp -text -diff

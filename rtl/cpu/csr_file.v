@@ -29,6 +29,8 @@ module csr_file #(
   output wire        csr_illegal,
 
   input  wire        we,
+  input  wire [1:0]  csr_cmd,
+  input  wire        csr_src_seip,
   input  wire [11:0] waddr,
   input  wire [31:0] wdata,
 
@@ -560,9 +562,15 @@ module csr_file #(
             if (mideleg[BIT_SEIP]) ie_seie <= wdata[BIT_SEIP];
           end
           CSR_MIP     : if (su_en) begin
-            mip_ssip    <= wdata[BIT_SSIP];
-            mip_stip    <= wdata[BIT_STIP];
-            mip_seip_sw <= wdata[BIT_SEIP];
+            mip_ssip <= wdata[BIT_SSIP];
+            mip_stip <= wdata[BIT_STIP];
+            // Priv Spec §3.1.9: mip.SEIP 读出为 (mip_seip_sw | irq_sext)，但 CSRRS/CSRRC 写回
+            // 仅作用于软件位 mip_seip_sw，严禁将外部中断电平 irq_sext 永久锁存进 mip_seip_sw!
+            case (csr_cmd)
+              2'b01:   mip_seip_sw <= csr_src_seip;
+              2'b10:   mip_seip_sw <= mip_seip_sw |  csr_src_seip;
+              default: mip_seip_sw <= mip_seip_sw & ~csr_src_seip;
+            endcase
           end
           CSR_SIP     : if (su_en) begin
             // Priv Spec §4.1.3: sip 仅允许写已委托的 SSIP 位

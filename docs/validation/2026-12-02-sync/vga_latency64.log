@@ -1,0 +1,53 @@
+INFO: [VRFC 10-2263] Analyzing SystemVerilog file "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/common/async_fifo.v" into library work
+INFO: [VRFC 10-311] analyzing module async_fifo
+INFO: [VRFC 10-2263] Analyzing SystemVerilog file "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/soc/mig_ddr2_bridge.v" into library work
+INFO: [VRFC 10-311] analyzing module mig_ddr2_bridge
+INFO: [VRFC 10-2263] Analyzing SystemVerilog file "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/video/vga_dma.v" into library work
+INFO: [VRFC 10-311] analyzing module vga_dma
+INFO: [VRFC 10-2263] Analyzing SystemVerilog file "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/build/push_20261202_validation/latency64/tb_vga_bandwidth.v" into library work
+INFO: [VRFC 10-311] analyzing module tb_vga_bandwidth
+Vivado Simulator 2018.3
+Copyright 1986-1999, 2001-2018 Xilinx, Inc. All Rights Reserved.
+Running: E:/Vivado/2018.3/bin/unwrapped/win64.o/xelab.exe tb_vga_bandwidth -s vga_bandwidth 
+Multi-threading is on. Using 6 slave threads.
+Starting static elaboration
+WARNING: [VRFC 10-3645] port 'wr_level' remains unconnected for this instance [C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/soc/mig_ddr2_bridge.v:103]
+WARNING: [VRFC 10-3645] port 'wr_level' remains unconnected for this instance [C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/soc/mig_ddr2_bridge.v:126]
+Completed static elaboration
+Starting simulation data flow analysis
+Completed simulation data flow analysis
+Time Resolution for simulation is 1ps
+Compiling module work.async_fifo(DATA_W=172,ADDR_W=4)
+Compiling module work.async_fifo(DATA_W=128,ADDR_W=3)
+Compiling module work.mig_ddr2_bridge
+Compiling module work.async_fifo(DATA_W=128,ADDR_W=7)
+Compiling module work.vga_dma_default
+Compiling module work.tb_vga_bandwidth
+Built simulation snapshot vga_bandwidth
+
+****** Webtalk v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:38:27 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/build/push_20261202_validation/latency64/xsim.dir/vga_bandwidth/webtalk/xsim_webtalk.tcl -notrace
+INFO: [Common 17-206] Exiting Webtalk at Wed Dec  2 19:21:55 2026...
+
+****** xsim v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:38:27 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source xsim.dir/vga_bandwidth/xsim_script.tcl
+# xsim {vga_bandwidth} -autoloadwcfg -runall
+Vivado Simulator 2018.3
+Time resolution is 1 ps
+run -all
+FRAME 1 pixels=307200 mismatches=0 underruns=0 CPU=6483 reads=44883/44883
+FRAME 2 pixels=614400 mismatches=0 underruns=0 CPU=12966 reads=89766/89766
+FRAME 3 pixels=921600 mismatches=0 underruns=0 CPU=19449 reads=134649/134649
+VGA_BANDWIDTH_PASS
+$finish called at time : 50400980 ns : File "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/build/push_20261202_validation/latency64/tb_vga_bandwidth.v" Line 115
+run: Time (s): cpu = 00:00:00 ; elapsed = 00:01:38 . Memory (MB): peak = 219.641 ; gain = 0.000
+exit
+INFO: [Common 17-206] Exiting xsim at Wed Dec  2 19:23:40 2026...
