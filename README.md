@@ -20,7 +20,7 @@ digital/
 │   └── camera/       # JA+JB Pmod OV5640 16-bit SCCB（ov5640_sccb.v）+ 异步采集（ov5640_capture.v）+ 75 MHz MIG 双缓冲 Write DMA（cam_dma.v）
 ├── fpga/
 │   └── nexys4_ddr/   # 实板顶层 top_nexys4_ddr.v、nexys4_ddr.xdc、官方 mig.prj、build_project.tcl（支持 bist/linux 双 ROM）、synth_ooc.tcl
-├── sim/              # 严格纯 Verilog 回归测试台（32/32 双模式：含 tb_soc_priv_s / tb_soc_sv32 / tb_soc_pipe_hazards / tb_bootrom_linux / tb_linux_soc / tb_periph_stage2）+ verilator/ 高速交互仿真平台（含 --fb-dump 截图）
+├── sim/              # 严格纯 Verilog 回归测试台（32/32 双模式：含 tb_soc_priv_s / tb_soc_sv32 / tb_soc_pipe_hazards / tb_bootrom_linux / tb_linux_soc / tb_periph_stage2 + 逐指令黄金比对测试台 tb_difftest.v）+ verilator/ 高速交互仿真平台（含 --fb-dump 截图）
 ├── sw/
 │   ├── bench/        # 周期精确 RV32IMA 硬件基准（build_bench.py, 零 GCC）+ 板载 Linux 综合跑分工具（nx4_bench.c -> /usr/bin/nx4_bench）
 │   ├── board_bist/   # 实板硬件上电自检 BootROM（board_bist.hex）
@@ -28,7 +28,7 @@ digital/
 │   ├── linux/        # 标准 Sv32 / nommu 设备树（含 sifive,spi0 + simple-framebuffer + gpio-mmio + altr,ps2-1.0）、Linux defconfig、OV5640 预览/拍照工具（ov5640_demo.c）、MBR+LBA1 SD 打包器与一键构建脚本（集成板载自托管 C 编译器 shecc）
 │   ├── sdk/          # 统一板级 C 硬件外设 SDK（nx4_soc.h 支持 Linux/裸机双模）、VGA+GPIO+数码管交互仪表盘（nx4_board_demo.c）与板载自托管 C 范例（examples/）
 │   └── soc_test/     # 统一主存 SoC 端到端 C 验证固件
-├── tools/            # 回归脚本（verify.py）、汇编器（asm.py，支持 S-CSR/sret/sfence.vma）、ELF/HEX 转换工具
+├── tools/            # 回归脚本（verify.py）、独立 RV32IMA-Sv32 黄金参考模型与随机压力模糊比对器（difftest.py）、汇编器（asm.py，支持 S-CSR/sret/sfence.vma）、ELF/HEX 转换工具
 └── docs/             # 架构规划与实测记录（ARCHITECTURE.md）、五轮优化签核（AUDIT_OPTIMIZATION.md）与迁移溯源（MIGRATION-NOTES.md）
 ```
 
@@ -70,6 +70,7 @@ digital/
 ```powershell
 python tools/verify.py
 python tools/verify.py --all-modes
+python tools/difftest.py --all
 python sw/bench/build_bench.py --run
 ```
 
