@@ -1,0 +1,56 @@
+#-----------------------------------------------------------
+# Vivado v2018.3 (64-bit)
+# SW Build 2405991 on Thu Dec  6 23:38:27 MST 2018
+# IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+# Start of session at: Wed Dec  2 16:00:23 2026
+# Process ID: 26128
+# Current directory: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vgapipeline_sbi151
+# Command line: vivado.exe -mode batch -nojournal -log C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\linux_integration\hardware_4cff6a5\vgapipeline_sbi151\vivado_jtag.log -source C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\linux_integration\program_upstream_jtag.tcl -tclargs C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\build\upstream_4cff6a5_vgapipeline_80mhz\top_nexys4_ddr.bit
+# Log file: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vgapipeline_sbi151/vivado_jtag.log
+# Journal file: 
+#-----------------------------------------------------------
+source {C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\linux_integration\program_upstream_jtag.tcl}
+# if {$argc != 1} { error "Usage: program_upstream_jtag.tcl <bitstream>" }
+# set bitstream [file normalize [lindex $argv 0]]
+# if {![file exists $bitstream] || [file size $bitstream] == 0} { error "Missing bitstream" }
+# open_hw
+# connect_hw_server
+INFO: [Labtools 27-2285] Connecting to hw_server url TCP:localhost:3121
+INFO: [Labtools 27-2222] Launching hw_server...
+INFO: [Labtools 27-2221] Launch Output:
+
+****** Xilinx hw_server v2018.3
+  **** Build date : Dec  7 2018-00:40:27
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+
+# set targets [get_hw_targets -quiet]
+# if {[llength $targets] != 1 || ![string match *210292BD0087A* [lindex $targets 0]]} { error "Unexpected JTAG target: $targets" }
+# open_hw_target [lindex $targets 0]
+INFO: [Labtoolstcl 44-466] Opening hw_target localhost:3121/xilinx_tcf/Digilent/210292BD0087A
+# set devices [get_hw_devices -quiet]
+# if {[llength $devices] != 1 || [lindex $devices 0] ne "xc7a100t_0"} { error "Unexpected FPGA: $devices" }
+# set device [lindex $devices 0]
+# refresh_hw_device $device
+INFO: [Labtools 27-1434] Device xc7a100t (JTAG device index = 0) is programmed with a design that has no supported debug core(s) in it.
+# set_property PROGRAM.FILE $bitstream $device
+# program_hw_devices $device
+INFO: [Labtools 27-3164] End of startup status: HIGH
+# refresh_hw_device $device
+INFO: [Labtools 27-1434] Device xc7a100t (JTAG device index = 0) is programmed with a design that has no supported debug core(s) in it.
+# puts "UPSTREAM_JTAG_PROGRAMMED $bitstream"
+UPSTREAM_JTAG_PROGRAMMED C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/build/upstream_4cff6a5_vgapipeline_80mhz/top_nexys4_ddr.bit
+# puts "FPGA_STATUS [get_property REGISTER.CONFIG_STATUS $device]"
+FPGA_STATUS 01010000000100000111100111111100
+# close_hw_target
+INFO: [Labtoolstcl 44-464] Closing hw_target localhost:3121/xilinx_tcf/Digilent/210292BD0087A
+# close_hw
+****** Webtalk v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:38:27 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vgapipeline_sbi151/.Xil/Vivado-26128-chenxi/webtalk/labtool_webtalk.tcl -notrace
+INFO: [Common 17-206] Exiting Webtalk at Wed Dec  2 16:00:37 2026...
+# exit 0
+INFO: [Common 17-206] Exiting Vivado at Wed Dec  2 16:00:37 2026...

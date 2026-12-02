@@ -20,7 +20,19 @@ for line in symbols.splitlines():
         entries[fields[-1]] = int(fields[0], 16)
 (output / 'opensbi_probe_symbols.json').write_text(json.dumps(entries, indent=2), encoding='utf-8')
 print(json.dumps(entries, indent=2))
+fault = output / 'kernel_fault_probe.elf'
+subprocess.run([str(tools / 'riscv-none-elf-gcc.exe'), *common,
+                '-Wl,--no-relax,-Ttext=0xc089d000', str(root / 'kernel_fault_probe.S'), '-o', str(fault)], check=True)
+subprocess.run([str(tools / 'riscv-none-elf-objcopy.exe'), '-O', 'binary', str(fault),
+                str(output / 'kernel_fault_probe.bin')], check=True)
 loader = output / 'fast_uart.elf'
+for mode in ['bare', 'sv32']:
+    register_elf = output / f'sbi_register_probe_{mode}.elf'
+    define = ['-DPROBE_SV32'] if mode == 'sv32' else []
+    subprocess.run([str(tools / 'riscv-none-elf-gcc.exe'), *common, *define,
+                    '-Wl,--no-relax,-Ttext=0x80400000', str(root / 'sbi_register_probe.S'), '-o', str(register_elf)], check=True)
+    subprocess.run([str(tools / 'riscv-none-elf-objcopy.exe'), '-O', 'binary', str(register_elf),
+                    str(output / f'sbi_register_probe_{mode}.bin')], check=True)
 subprocess.run([str(tools / 'riscv-none-elf-gcc.exe'), *common, '-O2', '-ffreestanding',
                 '-fno-builtin', '-fno-stack-protector', '-fno-pic', '-fno-lto',
                 '-msmall-data-limit=0', '-static', '-Wl,--no-relax', '-T', str(root / 'fast_uart.ld'),

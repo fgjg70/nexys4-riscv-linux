@@ -18,5 +18,18 @@ powershell -ExecutionPolicy Bypass -File .\linux_integration\linux_ui\build.ps1
 生成的 `rvui.elf` 需替换旧 RVComp Linux 中实际启动的终端可执行文件，再重新启动该终端。
 旧二进制备份位于 `../backups/before_upstream_90f62b5_20261201/rvui_before_backspace_fix.elf`。
 
-本终端仍使用旧 RVComp 的 `160×240`、8 位像素、物理地址 `0x20000000` 映射（`mmap2` 页偏移参数为 `0x20000`）。
-本次切回的新上游 SoC 使用 Linux `/dev/fb0` 与标准 `fbcon`/`atkbd`；新基线应采用上游键盘和终端路径。
+默认 `rvui.elf` 使用旧 RVComp 的 `160×240`、8 位像素、物理地址 `0x20000000` 映射（`mmap2` 页偏移参数为 `0x20000`）。
+新上游 SoC 配套内核可使用 `/dev/fb0` 与标准 `fbcon`/`atkbd`。
+
+复用现有 Linux 6.19 镜像时，可构建独立的兼容终端，避免为显示和键盘重新构建内核：
+
+```powershell
+.\linux_integration\linux_ui\build.ps1 -Profile upstream
+```
+
+生成 `rvui_upstream.elf`，通过 `/dev/mem` 映射 `0x87f00000` 的 640×480 RGB565 显存，
+启用 `0x10002000` VGA DMA，并轮询 `0x10005000` PS/2 FIFO。
+它支持字母数字、Shift/CapsLock/Ctrl、Backspace、方向键和 Delete，显示 52 列、26 行双倍字号终端。
+此兼容路径需要 root 和 `/dev/mem`；应只在内核没有占用该键盘/帧缓冲时运行。
+程序编译及两种显示格式的渲染/按键测试已通过。2026-12-02，实板 Linux shell 与兼容终端已启动，用户确认终端、键盘及 Backspace 正常。
+已读回 VGA 控制值 `3`、显存基址 `0x87f00000`，终端与其 `sh -i` 子进程均存活。照片中的横线、错位对应 VGA DMA 持续欠载；显示读取通路修正已加载到实板，重新启动终端后连续五次采样无新欠载，实际画面稳定性待用户确认。

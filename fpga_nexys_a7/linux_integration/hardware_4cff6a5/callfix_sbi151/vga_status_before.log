@@ -1,0 +1,8 @@
+
+~ # devmem 0x10002004 32 3; sleep 1; devmem 0x10002004 32; sleep 1; devmem 0x100
+02004 32; sleep 1; devmem 0x10002004 32; echo NX4_VGA_STATUS_END
+0x416A0003
+0x41D10003
+0x42370003
+NX4_VGA_STATUS_END
+~ # 

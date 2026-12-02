@@ -839,7 +839,7 @@ module rv32_cpu #(
     else begin
       br_redir_r      <= br_redir_eff;
 `ifndef SYNTHESIS
-      br_redir_r2     <= br_redir_r;
+      br_redir_r2     <= br_redir_r && !hold_mem;
 `endif
       br_tgt_r        <= actual_target;
       ex_pend_trap_r  <= ex_pend_trap_eff;
@@ -931,7 +931,7 @@ module rv32_cpu #(
     .clk            (clk),
     .rst            (rst),
     .stall          (hold_mem),
-    .flush          (trap_enter || br_redir_r),
+    .flush          (trap_enter || (br_redir_r && !hold_mem)),
     .valid_in       (!ex_mem_squash),
     .pc_in          (id_ex_pc),
     .ctrl_in        (ex_mem_squash ? `CTRL_NOP : id_ex_ctrl),

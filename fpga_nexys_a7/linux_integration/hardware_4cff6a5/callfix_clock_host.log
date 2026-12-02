@@ -1,0 +1,30 @@
+{
+  "source_repository": "https://github.com/fgjg70/nexys4-riscv-linux",
+  "source_commit": "4cff6a5e13ed2d106511d278b72fd8576a6e2527",
+  "source_tree_clean": false,
+  "boot_redirect_fix": true,
+  "local_boot_redirect_fix": false,
+  "cpu_source_sha256": "35B65EF73A2CE37F86978CE3CDBC0177C0FC46740679AFC76E2424811D1FF791",
+  "call_retire_fix": true,
+  "boot_rom": "linux",
+  "cpu_clock_hz": 80000000,
+  "div_radix4": true,
+  "clint_timebase_hz": 800000,
+  "bootrom_uart_baud": 92593,
+  "fast_uart_baud": 500000,
+  "artifact_variant": "callfix_80mhz",
+  "clock_override": true,
+  "clock_override_script_sha256": "B8B0E545954E94B9830192467962814CAA78BDDFB3BD96E55BF042498BE4F4B5",
+  "source_checkpoint_sha256": "3EC015E3B3747C2C7CD564A60B8464C5464D6040C688A93373462396440D7B03",
+  "regression_passed": true,
+  "signoff": {
+    "passed": true,
+    "setup_slack_ns": 1.46,
+    "hold_slack_ns": 0.027,
+    "drc_errors": 0
+  },
+  "bitstream": "C:\\tmp\\nx4_4cff6a5_callfix_80mhz\\top_nexys4_ddr.bit",
+  "bitstream_sha256": "494C2EDB88400A4CAD8D535CBDB10F0DCC885D8B903DD0925D3637141BC98DEC",
+  "flash_image_sha256": "09197BEA1A7CB9D00A78F6E584348E28E6B51C15EB17D69D77F18EF1554CDF21",
+  "hardware_validated": false
+}

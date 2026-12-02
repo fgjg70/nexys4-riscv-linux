@@ -1,0 +1,220 @@
+diff --git a/rtl/common/async_fifo.v b/rtl/common/async_fifo.v
+index 7757337..a6ae4e5 100644
+--- a/rtl/common/async_fifo.v
++++ b/rtl/common/async_fifo.v
+@@ -19,6 +19,7 @@ module async_fifo #(
+   input  wire              wr_en,
+   input  wire [DATA_W-1:0] wr_data,
+   output wire              wr_full,
++  output wire [ADDR_W:0]    wr_level,
+   output wire              wr_ovf_pulse,
+ 
+   // 读时钟域 (例如 sys_clk / vga_clk)
+@@ -60,6 +61,14 @@ module async_fifo #(
+   assign wr_full  = (wr_gray == {~rd_gray_sync2[ADDR_W:ADDR_W-1], rd_gray_sync2[ADDR_W-2:0]});
+   // 空判据: 全部位相等
+   assign rd_empty = (rd_gray == wr_gray_sync2);
++  wire [ADDR_W:0] rd_bin_sync;
++  genvar bit_index;
++  generate
++    for (bit_index = 0; bit_index <= ADDR_W; bit_index = bit_index + 1) begin: decode_read_pointer
++      assign rd_bin_sync[bit_index] = ^(rd_gray_sync2 >> bit_index);
++    end
++  endgenerate
++  assign wr_level = wr_bin - rd_bin_sync;
+ 
+   integer k;
+   initial begin
+diff --git a/rtl/cpu/rv32_cpu.v b/rtl/cpu/rv32_cpu.v
+index da9a98b..c755d0d 100644
+--- a/rtl/cpu/rv32_cpu.v
++++ b/rtl/cpu/rv32_cpu.v
+@@ -839,7 +839,7 @@ module rv32_cpu #(
+     else begin
+       br_redir_r      <= br_redir_eff;
+ `ifndef SYNTHESIS
+-      br_redir_r2     <= br_redir_r;
++      br_redir_r2     <= br_redir_r && !hold_mem;
+ `endif
+       br_tgt_r        <= actual_target;
+       ex_pend_trap_r  <= ex_pend_trap_eff;
+@@ -931,7 +931,7 @@ module rv32_cpu #(
+     .clk            (clk),
+     .rst            (rst),
+     .stall          (hold_mem),
+-    .flush          (trap_enter || br_redir_r),
++    .flush          (trap_enter || (br_redir_r && !hold_mem)),
+     .valid_in       (!ex_mem_squash),
+     .pc_in          (id_ex_pc),
+     .ctrl_in        (ex_mem_squash ? `CTRL_NOP : id_ex_ctrl),
+diff --git a/rtl/soc/mig_ddr2_bridge.v b/rtl/soc/mig_ddr2_bridge.v
+index 6116af9..ae753c9 100644
+--- a/rtl/soc/mig_ddr2_bridge.v
++++ b/rtl/soc/mig_ddr2_bridge.v
+@@ -271,12 +271,15 @@ module mig_ddr2_bridge #(
+     M_LAUNCH   = 3'd1,
+     M_WRITE    = 3'd2,
+     M_READ_CMD = 3'd3,
+-    M_READ_DAT = 3'd4;
++    M_READ_DAT = 3'd4,
++    M_VGA_READ = 3'd5;
+ 
+   reg [2:0] m_state;
+   reg       cmd_done;
+   reg       wdf_done;
+   reg       m_rd_owner;   // 0 = CPU (u_rsp_fifo), 1 = VGA Read DMA (dma_rd_*)
++  reg [3:0] vga_pending;
++  reg [3:0] vga_batch_count;
+   reg [1:0] arb_ptr;      // 3 路轮询指针: 0=VGA Read, 1=CAM Write, 2=CPU
+ 
+   wire         m_is_wr = req_rd_data[171];
+@@ -316,10 +319,12 @@ module mig_ddr2_bridge #(
+   end
+ 
+   assign req_rd_en    = pick_cpu;
+-  assign dma_rd_gnt   = pick_vga;
++  wire take_vga_follow = (m_state == M_VGA_READ) && (!app_en || app_rdy) &&
++                         dma_rd_req && (vga_batch_count < 4'd8);
++  assign dma_rd_gnt   = pick_vga || take_vga_follow;
+   assign dma_wr_gnt   = pick_cam;
+   assign rsp_wr_en    = (m_state == M_READ_DAT) && !m_rd_owner && app_rd_data_valid && !rsp_wr_full;
+-  assign dma_rd_valid = (m_state == M_READ_DAT) &&  m_rd_owner && app_rd_data_valid;
++  assign dma_rd_valid = (m_state == M_VGA_READ) && app_rd_data_valid;
+   assign dma_rd_data  = app_rd_data;
+ 
+   always @(posedge mig_clk or posedge mig_rst) begin
+@@ -334,6 +339,8 @@ module mig_ddr2_bridge #(
+       cmd_done     <= 1'b0;
+       wdf_done     <= 1'b0;
+       m_rd_owner     <= 1'b0;
++      vga_pending    <= 4'd0;
++      vga_batch_count <= 4'd0;
+       arb_ptr        <= 2'd0;
+       dma_wr_tgl_mig <= 1'b0;
+     end
+@@ -344,11 +351,13 @@ module mig_ddr2_bridge #(
+           app_wdf_wren <= 1'b0;
+           if (pick_vga) begin
+             m_rd_owner <= 1'b1;
++            vga_pending <= 4'd1;
++            vga_batch_count <= 4'd1;
+             arb_ptr    <= 2'd1;
+             app_addr   <= dma_rd_addr;
+             app_cmd    <= CMD_READ;
+             app_en     <= 1'b1;
+-            m_state    <= M_READ_CMD;
++            m_state    <= M_VGA_READ;
+           end
+           else if (pick_cam) begin
+             m_rd_owner     <= 1'b0;
+@@ -372,6 +381,26 @@ module mig_ddr2_bridge #(
+           end
+         end
+ 
++        M_VGA_READ: begin
++          if (!app_en || app_rdy) begin
++            app_en <= take_vga_follow;
++            if (take_vga_follow) begin
++              app_addr <= dma_rd_addr;
++              app_cmd <= CMD_READ;
++              vga_batch_count <= vga_batch_count + 4'd1;
++            end
++          end
++          case ({take_vga_follow, app_rd_data_valid})
++            2'b10: vga_pending <= vga_pending + 4'd1;
++            2'b01: vga_pending <= vga_pending - 4'd1;
++            default: ;
++          endcase
++          if ((vga_pending == 4'd1) && app_rd_data_valid && !take_vga_follow) begin
++            app_en <= 1'b0;
++            m_state <= M_IDLE;
++          end
++        end
++
+         M_LAUNCH: begin
+           app_addr <= m_addr;
+           if (m_is_wr) begin
+diff --git a/rtl/video/vga_dma.v b/rtl/video/vga_dma.v
+index a5a0aad..1ec613c 100644
+--- a/rtl/video/vga_dma.v
++++ b/rtl/video/vga_dma.v
+@@ -53,6 +53,7 @@ module vga_dma #(
+   // ==========================================================================
+   wire         fifo_wr_en;
+   wire         fifo_wr_full;
++  wire [FIFO_ADDR_W:0] fifo_wr_level;
+   wire         fifo_rd_en;
+   wire [127:0] fifo_rd_data;
+   wire         fifo_rd_empty;
+@@ -66,6 +67,7 @@ module vga_dma #(
+     .wr_en        (fifo_wr_en),
+     .wr_data      (dma_rd_data),
+     .wr_full      (fifo_wr_full),
++    .wr_level     (fifo_wr_level),
+     .wr_ovf_pulse (),
+     .rd_clk       (vga_clk),
+     .rd_rst       (vga_rst),
+@@ -182,14 +184,15 @@ module vga_dma #(
+   localparam D_RUN  = 1'b1;
+ 
+   reg        d_state;
+-  reg        in_flight;
++  reg [3:0]  in_flight;
+   reg [22:0] cur_line;      // 16 字节对齐行地址 (byte_addr[26:4])
+   reg [15:0] bursts_left;
+ 
+-  assign dma_rd_req  = (d_state == D_RUN) && en_m2 && !in_flight &&
+-                       (bursts_left != 16'd0) && !fifo_wr_full;
++  assign dma_rd_req  = (d_state == D_RUN) && en_m2 && (in_flight < 4'd8) &&
++                       (bursts_left != 16'd0) && !fifo_wr_full &&
++                       ((fifo_wr_level + in_flight) < (1 << FIFO_ADDR_W));
+   assign dma_rd_addr = {1'b0, cur_line, 3'b000};
+-  assign fifo_wr_en  = (d_state == D_RUN) && in_flight && dma_rd_valid;
++  assign fifo_wr_en  = (d_state == D_RUN) && (in_flight != 0) && dma_rd_valid;
+ 
+   always @(posedge mig_clk or posedge mig_rst) begin
+     if (mig_rst) begin
+@@ -199,7 +202,7 @@ module vga_dma #(
+       fs_m2       <= 1'b0;
+       fs_m3       <= 1'b0;
+       d_state     <= D_IDLE;
+-      in_flight   <= 1'b0;
++      in_flight   <= 4'd0;
+       cur_line    <= 23'h7F0000;
+       bursts_left <= 16'd0;
+     end
+@@ -212,7 +215,7 @@ module vga_dma #(
+ 
+       case (d_state)
+         D_IDLE: begin
+-          in_flight <= 1'b0;
++          in_flight <= 4'd0;
+           if (init_calib_complete && en_m2 && fs_pulse) begin
+             cur_line    <= fb_base_sys[26:4];
+             bursts_left <= TOTAL_BURSTS;
+@@ -222,18 +225,16 @@ module vga_dma #(
+ 
+         D_RUN: begin
+           if (dma_rd_req && dma_rd_gnt) begin
+-            in_flight <= 1'b1;
+             cur_line  <= cur_line + 23'd1;
+-          end
+-
+-          if (in_flight && dma_rd_valid) begin
+-            in_flight   <= 1'b0;
+             bursts_left <= bursts_left - 16'd1;
+-            if ((bursts_left == 16'd1) || !en_m2) begin
+-              d_state <= D_IDLE;
+-            end
+           end
+-          else if (!in_flight && ((bursts_left == 16'd0) || !en_m2)) begin
++
++          case ({dma_rd_req && dma_rd_gnt, fifo_wr_en})
++            2'b10: in_flight <= in_flight + 4'd1;
++            2'b01: in_flight <= in_flight - 4'd1;
++            default: ;
++          endcase
++          if ((in_flight == 0) && ((bursts_left == 16'd0) || !en_m2)) begin
+             d_state <= D_IDLE;
+           end
+         end

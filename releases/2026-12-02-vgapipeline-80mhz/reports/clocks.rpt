@@ -1,0 +1,213 @@
+Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+---------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2018.3 (win64) Build 2405991 Thu Dec  6 23:38:27 MST 2018
+| Date         : Wed Dec  2 15:57:10 2026
+| Host         : chenxi running 64-bit major release  (build 9200)
+| Command      : report_clocks -file C:/tmp/nx4_4cff6a5_vgapipeline_80mhz/reports/clocks.rpt
+| Design       : top_nexys4_ddr
+| Device       : 7a100t-csg324
+| Speed File   : -1  PRODUCTION 1.23 2018-06-13
+---------------------------------------------------------------------------------------------
+
+Clock Report
+
+
+Attributes
+  P: Propagated
+  G: Generated
+  A: Auto-derived
+  R: Renamed
+  V: Virtual
+  I: Inverted
+  S: Pin phase-shifted with Latency mode
+
+Clock                                                                                                                                                        Period(ns)  Waveform(ns)    Attributes  Sources
+sys_clk_100m                                                                                                                                                 10.000      {0.000 5.000}   P           {CLK100MHZ}
+cam_pclk_pin                                                                                                                                                 20.833      {0.000 10.417}  P           {CAM_PCLK}
+clkfbout_clk_wiz_0_1                                                                                                                                         10.000      {0.000 5.000}   P,G,A       {u_clk_wiz/inst/mmcm_adv_inst/CLKFBOUT}
+clk_200m_clk_wiz_0_1                                                                                                                                         5.000       {0.000 2.500}   P,G,A       {u_clk_wiz/inst/mmcm_adv_inst/CLKOUT0}
+clk_25m_clk_wiz_0_1                                                                                                                                          40.000      {0.000 20.000}  P,G,A       {u_clk_wiz/inst/mmcm_adv_inst/CLKOUT1}
+clk_24m_clk_wiz_0_1                                                                                                                                          41.667      {0.000 20.833}  P,G,A       {u_clk_wiz/inst/mmcm_adv_inst/CLKOUT2}
+clk_100m_clk_wiz_0_1                                                                                                                                         12.500      {0.000 6.250}   P,G,A       {u_clk_wiz/inst/mmcm_adv_inst/CLKOUT3}
+pll_clkfbout_1                                                                                                                                               5.000       {0.000 2.500}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKFBOUT}
+freq_refclk_1                                                                                                                                                1.667       {0.000 0.833}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKOUT0}
+mem_refclk_1                                                                                                                                                 3.333       {0.000 1.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKOUT1}
+sync_pulse_1                                                                                                                                                 53.333      {1.458 4.792}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKOUT2}
+pll_clk3_out_1                                                                                                                                               13.333      {0.000 6.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKOUT3}
+u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/iserdes_clk_1  3.333       {0.000 1.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_in_gen.phaser_in/ICLK}
+oserdes_clk_4                                                                                                                                                3.333       {0.000 1.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_out/OCLK}
+oserdes_clk_5                                                                                                                                                3.333       {0.000 1.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_B.ddr_byte_lane_B/phaser_out/OCLK}
+u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/iserdes_clk_1  3.333       {0.000 1.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_in_gen.phaser_in/ICLK}
+oserdes_clk_6                                                                                                                                                3.333       {0.000 1.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_out/OCLK}
+oserdes_clk_7                                                                                                                                                3.333       {0.000 1.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_D.ddr_byte_lane_D/phaser_out/OCLK}
+clk_pll_i_1                                                                                                                                                  13.333      {0.000 6.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/gen_mmcm.mmcm_i/CLKFBOUT}
+iserdes_clkdiv_2                                                                                                                                             13.333      {0.000 6.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_in_gen.phaser_in/ICLKDIV}
+oserdes_clkdiv_4                                                                                                                                             6.667       {0.000 3.333}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_out/OCLKDIV}
+oserdes_clkdiv_5                                                                                                                                             13.333      {0.000 6.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_B.ddr_byte_lane_B/phaser_out/OCLKDIV}
+iserdes_clkdiv_3                                                                                                                                             13.333      {0.000 6.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_in_gen.phaser_in/ICLKDIV}
+oserdes_clkdiv_6                                                                                                                                             6.667       {0.000 3.333}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_out/OCLKDIV}
+oserdes_clkdiv_7                                                                                                                                             13.333      {0.000 6.667}   P,G,A       {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_D.ddr_byte_lane_D/phaser_out/OCLKDIV}
+
+
+====================================================
+Generated Clocks
+====================================================
+
+Generated Clock     : clkfbout_clk_wiz_0_1
+Master Source       : u_clk_wiz/inst/mmcm_adv_inst/CLKIN1
+Master Clock        : sys_clk_100m
+Multiply By         : 1
+Generated Sources   : {u_clk_wiz/inst/mmcm_adv_inst/CLKFBOUT}
+
+Generated Clock     : clk_200m_clk_wiz_0_1
+Master Source       : u_clk_wiz/inst/mmcm_adv_inst/CLKIN1
+Master Clock        : sys_clk_100m
+Multiply By         : 2
+Divide By           : 1
+Generated Sources   : {u_clk_wiz/inst/mmcm_adv_inst/CLKOUT0}
+
+Generated Clock     : clk_25m_clk_wiz_0_1
+Master Source       : u_clk_wiz/inst/mmcm_adv_inst/CLKIN1
+Master Clock        : sys_clk_100m
+Multiply By         : 1
+Divide By           : 4
+Generated Sources   : {u_clk_wiz/inst/mmcm_adv_inst/CLKOUT1}
+
+Generated Clock     : clk_24m_clk_wiz_0_1
+Master Source       : u_clk_wiz/inst/mmcm_adv_inst/CLKIN1
+Master Clock        : sys_clk_100m
+Multiply By         : 6
+Divide By           : 25
+Generated Sources   : {u_clk_wiz/inst/mmcm_adv_inst/CLKOUT2}
+
+Generated Clock     : clk_100m_clk_wiz_0_1
+Master Source       : u_clk_wiz/inst/mmcm_adv_inst/CLKIN1
+Master Clock        : sys_clk_100m
+Multiply By         : 4
+Divide By           : 5
+Generated Sources   : {u_clk_wiz/inst/mmcm_adv_inst/CLKOUT3}
+
+Generated Clock     : pll_clkfbout_1
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKIN1
+Master Clock        : clk_200m_clk_wiz_0_1
+Multiply By         : 1
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKFBOUT}
+
+Generated Clock     : freq_refclk_1
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKIN1
+Master Clock        : clk_200m_clk_wiz_0_1
+Multiply By         : 3
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKOUT0}
+
+Generated Clock     : mem_refclk_1
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKIN1
+Master Clock        : clk_200m_clk_wiz_0_1
+Edges               : {1 2 3}
+Edge Shifts(ns)     : {0.000 -0.833 -1.667}
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKOUT1}
+
+Generated Clock     : sync_pulse_1
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKIN1
+Master Clock        : clk_200m_clk_wiz_0_1
+Edges               : {1 2 3}
+Edge Shifts(ns)     : {1.458 2.292 49.792}
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKOUT2}
+
+Generated Clock     : pll_clk3_out_1
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKIN1
+Master Clock        : clk_200m_clk_wiz_0_1
+Edges               : {1 2 3}
+Edge Shifts(ns)     : {0.000 4.167 8.333}
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/plle2_i/CLKOUT3}
+
+Generated Clock     : u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/iserdes_clk_1
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_in_gen.phaser_in/FREQREFCLK
+Master Clock        : freq_refclk_1
+Divide By           : 2
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_in_gen.phaser_in/ICLK}
+
+Generated Clock     : oserdes_clk_4
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_out/MEMREFCLK
+Master Clock        : mem_refclk_1
+Divide By           : 1
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_out/OCLK}
+
+Generated Clock     : oserdes_clk_5
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_B.ddr_byte_lane_B/phaser_out/MEMREFCLK
+Master Clock        : mem_refclk_1
+Divide By           : 1
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_B.ddr_byte_lane_B/phaser_out/OCLK}
+
+Generated Clock     : u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/iserdes_clk_1
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_in_gen.phaser_in/FREQREFCLK
+Master Clock        : freq_refclk_1
+Divide By           : 2
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_in_gen.phaser_in/ICLK}
+
+Generated Clock     : oserdes_clk_6
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_out/MEMREFCLK
+Master Clock        : mem_refclk_1
+Divide By           : 1
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_out/OCLK}
+
+Generated Clock     : oserdes_clk_7
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_D.ddr_byte_lane_D/phaser_out/MEMREFCLK
+Master Clock        : mem_refclk_1
+Divide By           : 1
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_D.ddr_byte_lane_D/phaser_out/OCLK}
+
+Generated Clock     : clk_pll_i_1
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/gen_mmcm.mmcm_i/CLKIN1
+Master Clock        : pll_clk3_out_1
+Multiply By         : 1
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_ddr2_infrastructure/gen_mmcm.mmcm_i/CLKFBOUT}
+
+Generated Clock     : iserdes_clkdiv_2
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_in_gen.phaser_in/ICLK
+Master Clock        : u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/iserdes_clk_1
+Divide By           : 4
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_in_gen.phaser_in/ICLKDIV}
+
+Generated Clock     : oserdes_clkdiv_4
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_out/OCLK
+Master Clock        : oserdes_clk_4
+Divide By           : 2
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/phaser_out/OCLKDIV}
+
+Generated Clock     : oserdes_clkdiv_5
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_B.ddr_byte_lane_B/phaser_out/OCLK
+Master Clock        : oserdes_clk_5
+Divide By           : 4
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_B.ddr_byte_lane_B/phaser_out/OCLKDIV}
+
+Generated Clock     : iserdes_clkdiv_3
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_in_gen.phaser_in/ICLK
+Master Clock        : u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/iserdes_clk_1
+Divide By           : 4
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_in_gen.phaser_in/ICLKDIV}
+
+Generated Clock     : oserdes_clkdiv_6
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_out/OCLK
+Master Clock        : oserdes_clk_6
+Divide By           : 2
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/phaser_out/OCLKDIV}
+
+Generated Clock     : oserdes_clkdiv_7
+Master Source       : u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_D.ddr_byte_lane_D/phaser_out/OCLK
+Master Clock        : oserdes_clk_7
+Divide By           : 4
+Generated Sources   : {u_mig_ddr2/u_mig_7series_0_mig/u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_D.ddr_byte_lane_D/phaser_out/OCLKDIV}
+
+
+
+====================================================
+User Uncertainty
+====================================================
+
+
+
+====================================================
+User Jitter
+====================================================
+
+

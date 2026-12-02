@@ -1,0 +1,154 @@
+?Linux version 6.19.5 (yagi@rserv7) (riscv32-buildroot-linux-gnu-gcc.br_real (Buildroot 2026.02) 15.2.0, GNU ld (GNU Binutils) 2.45.1) #2 Sat Mar 28 19:18:48 JST 202626
+
+?OF: fdt: Ignoring memory range 0x80000000 - 0x8040000000
+
+?Machine model: Nexys 4 DDR RV32IMA-Sv32 Linux SoC (80 MHz)z)
+
+?SBI specification v1.0 detecteded
+
+?SBI implementation ID=0x1 Version=0x1000303
+
+?SBI TIME extension detecteded
+
+?SBI IPI extension detecteded
+
+?SBI RFENCE extension detecteded
+
+?earlycon: sbi0 at I/O port 0x0 (options '')')
+
+?Malformed early option 'earlycon'n'
+
+?printk: debug: skip boot console de-registration.n.
+
+?OF: reserved mem: 0x80000000..0x8003ffff (256 KiB) nomap non-reusable mmode_resv1@8000000000
+
+?OF: reserved mem: 0x80040000..0x8004ffff (64 KiB) nomap non-reusable mmode_resv0@8004000000
+
+?OF: reserved mem: 0x87e00000..0x87efffff (1024 KiB) nomap non-reusable dma-buffer@87e0000000
+
+?OF: reserved mem: 0x87f00000..0x87ffffff (1024 KiB) nomap non-reusable framebuffer@87f0000000
+
+?Zone ranges:s:
+
+?  Normal   [mem 0x0000000080400000-0x0000000087ffffff]f]
+
+?Movable zone start for each nodede
+
+?Early memory node rangeses
+
+?  node   0: [mem 0x0000000080400000-0x0000000087dfffff]f]
+
+?  node   0: [mem 0x0000000087e00000-0x0000000087ffffff]f]
+
+?Initmem setup node 0 [mem 0x0000000080400000-0x0000000087ffffff]f]
+
+?Falling back to deprecated "riscv,isa"a"
+
+?riscv: base ISA extensions aimim
+
+?riscv: ELF capabilities aimim
+
+?Ticket spinlock: enableded
+
+?pcpu-alloc: s0 r0 d32768 u32768 alloc=1*32768
+?pcpu-alloc: [0] 0 
+?Kernel command line: console=hvc0 earlycon=sbi keep_bootcon root=/dev/ram0 rdinit=/bin/sh loglevel=8=8
+
+?printk: log buffer data + meta data: 131072 + 409600 = 540672 byteses
+
+?Dentry cache hash table entries: 16384 (order: 4, 65536 bytes, linear)r)
+
+?Inode-cache hash table entries: 8192 (order: 3, 32768 bytes, linear)r)
+
+?Built 1 zonelists, mobility grouping on.  Total pages: 3174444
+
+?mem auto-init: stack:all(zero), heap alloc:off, heap free:offff
+
+?SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=1, Nodes=1=1
+
+?NR_IRQS: 64, nr_irqs: 64, preallocated irqs: 0 0
+
+?riscv-intc: 32 local interrupts mappeded
+
+?clocksource: riscv_clocksource: mask: 0xffffffffffffffff max_cycles: 0x179dd7f66, max_idle_ns: 3526361616737 nsns
+
+?sched_clock: 64 bits at 800kHz, resolution 1250ns, wraps every 4398046510625nsns
+
+?Console: colour dummy device 80x2525
+
+?Calibrating delay loop (skipped), value calculated using timer frequency.. 1.60 BogoMIPS (lpj=8000)0)
+
+?pid_max: default: 32768 minimum: 30101
+
+?Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)r)
+
+?Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)r)
+
+?ASID allocator disabled (0 bits)s)
+
+?Memory: 107724K/126976K available (3890K kernel code, 517K rwdata, 896K rodata, 10152K init, 195K bss, 18976K reserved, 0K cma-reserved)d)
+
+?devtmpfs: initializeded
+
+?clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 nsns
+
+?futex hash table entries: 256 (4096 bytes on 1 NUMA nodes, total 4 KiB, linear).).
+
+?NET: Registered PF_NETLINK/PF_ROUTE protocol familyly
+
+?clocksource: Switched to clocksource riscv_clocksourcece
+
+?NET: Registered PF_INET protocol familyly
+
+?IP idents hash table entries: 2048 (order: 2, 16384 bytes, linear)r)
+
+?tcp_listen_portaddr_hash hash table entries: 1024 (order: 0, 4096 bytes, linear)r)
+
+?Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)r)
+
+?TCP established hash table entries: 1024 (order: 0, 4096 bytes, linear)r)
+
+?TCP bind hash table entries: 1024 (order: 1, 8192 bytes, linear)r)
+
+?TCP: Hash tables configured (established 1024 bind 1024)4)
+
+?UDP hash table entries: 256 (order: 1, 8192 bytes, linear)r)
+
+?UDP-Lite hash table entries: 256 (order: 1, 8192 bytes, linear)r)
+
+?NET: Registered PF_UNIX/PF_LOCAL protocol familyly
+
+?workingset: timestamp_bits=30 max_order=15 bucket_order=0=0
+
+?io scheduler mq-deadline registereded
+
+?io scheduler kyber registereded
+
+?riscv-plic: interrupt-controller@c000000: mapped 8 interrupts with 1 handlers for 2 contexts.s.
+
+?NET: Registered PF_PACKET protocol familyly
+
+?clk: Disabling unused clocksks
+
+?Warning: unable to open an initial console.e.
+
+?Freeing unused kernel image (initmem) memory: 10148K8K
+
+?Kernel memory protection not selected by kernel config.g.
+
+?Run /bin/sh as init processss
+
+?  with arguments:s:
+
+?    /bin/shsh
+
+?  with environment:t:
+
+?    HOME=/=/
+
+?    TERM=linuxux
+
+?Kern
+00000
+
+?---[ end Kernel panic - not syncing: Attempted to ki

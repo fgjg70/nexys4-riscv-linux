@@ -1,0 +1,21 @@
+{
+  "verified_at_utc": "2026-12-02T08:25:52.592170+00:00",
+  "source_commit": "4cff6a5e13ed2d106511d278b72fd8576a6e2527",
+  "cpu_clock_hz": 80000000,
+  "programmed_bitstream_sha256": "0155EDC08AD7739C47B5E0569D29BF4DC7ED931D798992D45DD16C990BBFB642",
+  "kernel_sha256": "d5800f5b95c766c811f6bf6f2e5888c79bb92b8cae9f4bdbf9d2feb61c0c18a2",
+  "kernel_rebuilt": false,
+  "flash_written": false,
+  "sd_written": false,
+  "automatic_checks_passed": true,
+  "physical_display_confirmation_pending": true,
+  "prior_user_confirmation": "Terminal and keyboard normal; earlier display had lines and jumping text",
+  "signoff": {
+    "passed": true,
+    "setup_slack_ns": 0.913,
+    "hold_slack_ns": 0.016,
+    "drc_errors": 0
+  },
+  "evidence_directory": "C:\\Users\\chenq\\Desktop\\RISCV\\FPGA-main\\fpga_nexys_a7\\linux_integration\\hardware_4cff6a5\\vgapipeline_sbi151",
+  "configuration_persistence": "JTAG SRAM and DDR only"
+}

@@ -1,0 +1,5 @@
+
+=== NEXYS4 RV32IMA-Sv32 LINUX BOOTROM v2.2 (spi0+fb0) ===
+[SD] Init... OK (SDHC)
+FAIL
+[UART] Waiting NX4U stream (115200 8N1)...

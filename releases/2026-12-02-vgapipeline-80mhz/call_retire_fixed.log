@@ -1,0 +1,36 @@
+=== ����嵥 (4148 �ֽھ���, ��� C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\linux_integration\hardware_90f62b5\call_retire_probe.hex) ===
+80000000: 80010437      li s0, 0x80010000
+80000004: 123454b7      li s1, 0x12345678
+80000008: 67848493      li s1, 0x12345678
+8000000c: deadc0b7      li ra, 0xdeadbeec
+80000010: eec08093      li ra, 0xdeadbeec
+80000014: 7ed0006f      j callsite
+80000040: 800012b7      li t0, 0x80001010
+80000044: 01028293      li t0, 0x80001010
+80000048: 7c509ae3      bne ra, t0, fail
+8000004c: 00008067      ret
+80001000: 00000013      nop
+80001004: 00000013      nop
+80001008: 00940023      sb s1, 0(s0)
+8000100c: 834ff0ef      jal ra, callee
+80001010: 00000537      li a0, 1
+80001014: 00150513      li a0, 1
+80001018: 00c0006f      j finish
+8000101c: 00000537      li a0, 2
+80001020: 00250513      li a0, 2
+80001024: 8003f2b7      li t0, 0x8003f000
+80001028: 00a2a023      sw a0, 0(t0)
+8000102c: 0000100f      fence.i
+80001030: 0000006f      j stop
+=== ��ǩ ===
+_start       = 0x80000000
+after_call   = 0x80001010
+callee       = 0x80000040
+callsite     = 0x80001000
+fail         = 0x8000101c
+finish       = 0x80001024
+stop         = 0x80001030
+=== Running strict Verilog regression [xsim | DIV_RADIX4] ===
+  [PASS] call_retire_probe  (13.7s) [DIV_RADIX4]
+RESULT : PASS (1/1) [xsim | DIV_RADIX4]
+

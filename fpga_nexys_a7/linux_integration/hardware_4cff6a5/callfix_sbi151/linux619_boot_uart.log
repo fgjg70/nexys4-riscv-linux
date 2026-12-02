@@ -1,0 +1,165 @@
+Qè[ÇéJR{™Ñ{›o˜k›—”‚ÉJƒ
+OpenSBI v1.5.1
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name             : Nexys 4 DDR RV32IMA-Sv32 Linux SoC (80 MHz)
+Platform Features         : medeleg
+Platform HART Count       : 1
+Platform IPI Device       : aclint-mswi
+Platform Timer Device     : aclint-mtimer @ 800000Hz
+Platform Console Device   : uart8250
+Platform HSM Device       : ---
+Platform PMU Device       : ---
+Platform Reboot Device    : ---
+Platform Shutdown Device  : ---
+Platform Suspend Device   : ---
+Platform CPPC Device      : ---
+Firmware Base             : 0x80000000
+Firmware Size             : 319 KB
+Firmware RW Offset        : 0x40000
+Firmware RW Size          : 63 KB
+Firmware Heap Offset      : 0x47000
+Firmware Heap Size        : 35 KB (total), 2 KB (reserved), 9 KB (used), 23 KB (free)
+Firmware Scratch Size     : 4096 B (total), 240 B (used), 3856 B (free)
+Runtime SBI Version       : 2.0
+
+Domain0 Name              : root
+Domain0 Boot HART         : 0
+Domain0 HARTs             : 0*
+Domain0 Region00          : 0x10000000-0x10000fff M: (I,R,W) S/U: (R,W)
+Domain0 Region01          : 0x02000000-0x0200ffff M: (I,R,W) S/U: ()
+Domain0 Region02          : 0x80040000-0x8004ffff M: (R,W) S/U: ()
+Domain0 Region03          : 0x80000000-0x8003ffff M: (R,X) S/U: ()
+Domain0 Region04          : 0x0c000000-0x0c3fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region05          : 0x00000000-0xffffffff M: () S/U: (R,W,X)
+Domain0 Next Address      : 0x80400000
+Domain0 Next Arg1         : 0x82200000
+Domain0 Next Mode         : S-mode
+Domain0 SysReset          : yes
+Domain0 SysSuspend        : yes
+
+Boot HART ID              : 0
+Boot HART Domain          : root
+Boot HART Priv Version    : v1.12
+Boot HART Base ISA        : rv32ima
+Boot HART ISA Extensions  : zicntr
+Boot HART PMP Count       : 0
+Boot HART PMP Granularity : 0 bits
+Boot HART PMP Address Bits: 0
+Boot HART MHPM Info       : 0 (0x00000000)
+Boot HART Debug Triggers  : 0 triggers
+Boot HART MIDELEG         : 0x00000222
+Boot HART MEDELEG         : 0x0000b109
+[    0.000000] Linux version 6.19.5 (yagi@rserv7) (riscv32-buildroot-linux-gnu-gcc.br_real (Buildroot 2026.02) 15.2.0, GNU ld (GNU Binutils) 2.45.1) #2 Sat Mar 28 19:18:48 JST 2026
+[    0.000000] OF: fdt: Ignoring memory range 0x80000000 - 0x80400000
+[    0.000000] Machine model: Nexys 4 DDR RV32IMA-Sv32 Linux SoC (80 MHz)
+[    0.000000] SBI specification v2.0 detected
+[    0.000000] SBI implementation ID=0x1 Version=0x10005
+[    0.000000] SBI TIME extension detected
+[    0.000000] SBI IPI extension detected
+[    0.000000] SBI RFENCE extension detected
+[    0.000000] SBI DBCN extension detected
+[    0.000000] earlycon: sbi0 at I/O port 0x0 (options '')
+[    0.000000] printk: legacy bootconsole [sbi0] enabled
+[    0.000000] printk: debug: skip boot console de-registration.
+[    0.000000] OF: reserved mem: 0x80000000..0x8003ffff (256 KiB) nomap non-reusable mmode_resv1@80000000
+[    0.000000] OF: reserved mem: 0x80040000..0x8004ffff (64 KiB) nomap non-reusable mmode_resv0@80040000
+[    0.000000] OF: reserved mem: 0x87e00000..0x87efffff (1024 KiB) nomap non-reusable dma-buffer@87e00000
+[    0.000000] OF: reserved mem: 0x87f00000..0x87ffffff (1024 KiB) nomap non-reusable framebuffer@87f00000
+[    0.000000] Zone ranges:
+[    0.000000]   Normal   [mem 0x0000000080400000-0x0000000087ffffff]
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000080400000-0x0000000087dfffff]
+[    0.000000]   node   0: [mem 0x0000000087e00000-0x0000000087ffffff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000080400000-0x0000000087ffffff]
+[    0.000000] Falling back to deprecated "riscv,isa"
+[    0.000000] riscv: base ISA extensions aim
+[    0.000000] riscv: ELF capabilities aim
+[    0.000000] Ticket spinlock: enabled
+[    0.000000] pcpu-alloc: s0 r0 d32768 u32768 alloc=1*32768
+[    0.000000] pcpu-alloc: [0] 0 
+[    0.000000] Kernel command line: console=hvc0 earlycon=sbi keep_bootcon root=/dev/ram0 rdinit=/bin/sh loglevel=8
+[    0.000000] printk: log buffer data + meta data: 131072 + 409600 = 540672 bytes
+[    0.000000] Dentry cache hash table entries: 16384 (order: 4, 65536 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 8192 (order: 3, 32768 bytes, linear)
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 31744
+[    0.000000] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.000000] SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=1, Nodes=1
+[    0.000000] NR_IRQS: 64, nr_irqs: 64, preallocated irqs: 0
+[    0.000000] riscv-intc: 32 local interrupts mapped
+[    0.000000] clocksource: riscv_clocksource: mask: 0xffffffffffffffff max_cycles: 0x179dd7f66, max_idle_ns: 3526361616737 ns
+[    0.000085] sched_clock: 64 bits at 800kHz, resolution 1250ns, wraps every 4398046510625ns
+[    0.016208] Console: colour dummy device 80x25
+[    0.023895] Calibrating delay loop (skipped), value calculated using timer frequency.. 1.60 BogoMIPS (lpj=8000)
+[    0.036221] pid_max: default: 32768 minimum: 301
+[    0.053283] Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+[    0.063193] Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+[    0.189535] ASID allocator disabled (0 bits)
+[    0.220230] Memory: 107724K/126976K available (3890K kernel code, 517K rwdata, 896K rodata, 10152K init, 195K bss, 18976K reserved, 0K cma-reserved)
+[    0.272088] devtmpfs: initialized
+[    0.470360] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns
+[    0.483915] futex hash table entries: 256 (4096 bytes on 1 NUMA nodes, total 4 KiB, linear).
+[    0.546797] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.920921] clocksource: Switched to clocksource riscv_clocksource
+[    2.092816] NET: Registered PF_INET protocol family
+[    2.112006] IP idents hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    2.152012] tcp_listen_portaddr_hash hash table entries: 1024 (order: 0, 4096 bytes, linear)
+[    2.164585] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    2.175507] TCP established hash table entries: 1024 (order: 0, 4096 bytes, linear)
+[    2.186156] TCP bind hash table entries: 1024 (order: 1, 8192 bytes, linear)
+[    2.197752] TCP: Hash tables configured (established 1024 bind 1024)
+[    2.212713] UDP hash table entries: 256 (order: 1, 8192 bytes, linear)
+[    2.223642] UDP-Lite hash table entries: 256 (order: 1, 8192 bytes, linear)
+[    2.244316] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    2.359935] workingset: timestamp_bits=30 max_order=15 bucket_order=0
+[    2.388245] io scheduler mq-deadline registered
+[    2.395850] io scheduler kyber registered
+[    2.482965] riscv-plic: interrupt-controller@c000000: mapped 8 interrupts with 1 handlers for 2 contexts.
+[   15.516833] printk: legacy console [hvc0] enabled
+[   15.516833] printk: legacy console [hvc0] enabled
+[   15.657537] NET: Registered PF_PACKET protocol family
+[   15.657537] NET: Registered PF_PACKET protocol family
+[   16.414881] clk: Disabling unused clocks
+[   16.414881] clk: Disabling unused clocks
+[   18.865362] Freeing unused kernel image (initmem) memory: 10148K
+[   18.865362] Freeing unused kernel image (initmem) memory: 10148K
+[   18.881748] Kernel memory protection not selected by kernel config.
+[   18.881748] Kernel memory protection not selected by kernel config.
+[   18.897740] Run /bin/sh as init process
+[   18.897740] Run /bin/sh as init process
+[   18.908450]   with arguments:
+[   18.908450]   with arguments:
+[   18.916695]     /bin/sh
+[   18.916695]     /bin/sh
+[   18.924473]   with environment:
+[   18.924473]   with environment:
+[   18.933905]     HOME=/
+[   18.933905]     HOME=/
+[   18.940252]     TERM=linux
+[   18.940252]     TERM=linux
+/bin/sh: can't access tty; job control turned off
+~ # mount -t proc proc /proc; mount -t sysfs sysfs /sys; uname -a; cat /proc/cpu
+info; free -m; echo LINUX619_SHELL_CONFIRMED
+Linux (none) 6.19.5 #2 Sat Mar 28 19:18:48 JST 2026 riscv32 GNU/Linux
+processor	: 0
+hart		: 0
+isa		: rv32ima_zicntr_zicsr_zifencei_zihpm_zaamo_zalrsc
+mmu		: sv32
+mvendorid	: 0x0
+marchid		: 0x0
+mimpid		: 0x10000
+hart isa	: rv32ima_zicntr_zicsr_zifencei_zihpm_zaamo_zalrsc
+
+              total        used        free      shared  buff/cache   available
+Mem:            115          13          91           0          11          89
+Swap:             0           0           0
+LINUX619_SHELL_CONFIRMED
+~ # 

@@ -1,0 +1,30 @@
+#-----------------------------------------------------------
+# xsim v2018.3 (64-bit)
+# SW Build 2405991 on Thu Dec  6 23:38:27 MST 2018
+# IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+# Start of session at: Wed Dec  2 15:17:42 2026
+# Process ID: 32460
+# Current directory: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vga_baseline_latency40
+# Command line: xsim.exe -mode tcl -source {xsim.dir/vga_bandwidth/xsim_script.tcl}
+# Log file: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vga_baseline_latency40/xsim.log
+# Journal file: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vga_baseline_latency40\xsim.jou
+#-----------------------------------------------------------
+source xsim.dir/vga_bandwidth/xsim_script.tcl
+# xsim {vga_bandwidth} -autoloadwcfg -runall
+Vivado Simulator 2018.3
+Time resolution is 1 ps
+run -all
+PIXEL mismatch frame=0 x=544 y=2 got=0000 expected=7927
+PIXEL mismatch frame=0 x=545 y=2 got=0000 expected=7936
+PIXEL mismatch frame=0 x=546 y=2 got=0000 expected=7945
+PIXEL mismatch frame=0 x=547 y=2 got=0000 expected=7954
+PIXEL mismatch frame=0 x=548 y=2 got=0000 expected=7963
+FRAME 1 pixels=307200 mismatches=305374 underruns=20278 CPU=9845 reads=27975/27976
+FRAME 2 pixels=614400 mismatches=612569 underruns=40556 CPU=19690 reads=55961/55962
+FRAME 3 pixels=921600 mismatches=919765 underruns=76839 CPU=29534 reads=67934/67935
+Fatal: VGA_BANDWIDTH_FAIL
+Time: 50400980 ns  Iteration: 0  Process: /tb_vga_bandwidth/Always94_26  File: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vga_baseline_latency40/tb_vga_bandwidth.v
+$finish called at time : 50400980 ns
+run: Time (s): cpu = 00:00:00 ; elapsed = 00:00:54 . Memory (MB): peak = 218.410 ; gain = 0.000
+exit
+INFO: [Common 17-206] Exiting xsim at Wed Dec  2 15:18:41 2026...

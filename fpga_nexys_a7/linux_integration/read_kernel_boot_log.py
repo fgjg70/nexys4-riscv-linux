@@ -1,4 +1,6 @@
 from pathlib import Path
+import argparse
+import json
 import re
 import struct
 import time
@@ -8,6 +10,13 @@ import serial
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / 'hardware_90f62b5/bootfix'
+parser = argparse.ArgumentParser()
+parser.add_argument('--build-record', type=Path)
+parser.add_argument('--output-dir', type=Path, default=OUTPUT)
+args = parser.parse_args()
+OUTPUT = args.output_dir.resolve()
+OUTPUT.mkdir(parents=True, exist_ok=True)
+board = json.loads(args.build_record.read_text(encoding='utf-8-sig')) if args.build_record else {}
 def header(port, command, address, length, entry=0):
     for byte in b'NX4' + command + struct.pack('<IIII', address, length, entry, 0):
         port.write(bytes([byte]))
@@ -22,7 +31,7 @@ def read_memory(port, address, length):
         raise RuntimeError(f'Memory read CRC mismatch at {address:08x}')
     return data
 
-with serial.Serial('COM20', 115200, timeout=15, write_timeout=30) as port:
+with serial.Serial('COM20', board.get('bootrom_uart_baud', 115200), timeout=15, write_timeout=30) as port:
     port.reset_input_buffer()
     loader = (ROOT / 'hardware_90f62b5/fast_uart.bin').read_bytes()
     header(port, b'U', 0x80300000, len(loader), 0x80300000)
@@ -33,7 +42,7 @@ with serial.Serial('COM20', 115200, timeout=15, write_timeout=30) as port:
     checksum = port.read(4)
     if len(checksum) != 4 or struct.unpack('<I', checksum)[0] != sum(loader) & 0xffffffff:
         raise RuntimeError('Loader upload failed')
-    port.baudrate = 625000
+    port.baudrate = board.get('fast_uart_baud', 625000)
     port.write(b'!')
     banner = port.read_until(b'FAST_UART_READY 625000\r\n')
     if b'FAST_UART_READY' not in banner:

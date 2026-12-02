@@ -1,0 +1,4 @@
+=== Running strict Verilog regression [xsim | DIV_RADIX4] ===
+  [PASS] linux_retire_diagnostic (93.0s) [DIV_RADIX4]
+RESULT : PASS (1/1) [xsim | DIV_RADIX4]
+

@@ -4,14 +4,29 @@ typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
 
+#ifdef NEXYS_UPSTREAM
+#define COLS 52
+#define ROWS 26
+#define WIDTH 640
+#define HEIGHT 480
+#define SCALE 2
+#define FB_PAGE 0x87f00
+typedef u16 pixel;
+#else
 #define COLS 25
 #define ROWS 24
+#define WIDTH 160
+#define HEIGHT 240
+#define SCALE 1
+#define FB_PAGE 0x20000
+typedef u8 pixel;
+#endif
 #define AT_FDCWD (-100)
 #define POLLIN 1
 #define POLLERR 8
 #define POLLHUP 16
 
-static volatile u8 *fb;
+static volatile pixel *fb;
 static char screen[ROWS][COLS];
 static int row, col;
 static int escape_state, escape_value, escape_count;
@@ -42,32 +57,43 @@ static long call6(long n, long x0, long x1, long x2, long x3, long x4, long x5) 
 }
 static long sc(long n, long a, long b, long c) { return call6(n,a,b,c,0,0,0); }
 
+static pixel color_pixel(u8 color) {
+#ifdef NEXYS_UPSTREAM
+    u32 red = (color >> 5) * 31 / 7;
+    u32 green = ((color >> 2) & 7) * 63 / 7;
+    u32 blue = (color & 3) * 31 / 3;
+    return (pixel)((red << 11) | (green << 5) | blue);
+#else
+    return color;
+#endif
+}
 static void rect(int x, int y, int w, int h, u8 color) {
     for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++) fb[(y+j)*160+x+i] = color;
+        for (int i = 0; i < w; i++) fb[(y+j)*WIDTH+x+i] = color_pixel(color);
 }
 static void glyph(int x, int y, char c, u8 fg, u8 bg) {
     for (int j = 0; j < 8; j++)
         for (int i = 0; i < 6; i++)
-            fb[(y+j)*160+x+i] = (i < 5 && (font[((u8)c & 127)*8+j] & (1 << (4-i)))) ? fg : bg;
+            rect(x+i*SCALE,y+j*SCALE,SCALE,SCALE,
+                 (i < 5 && (font[((u8)c & 127)*8+j] & (1 << (4-i)))) ? fg : bg);
 }
 static void text(int x, int y, const char *s, u8 fg, u8 bg) {
-    while (*s && x < 155) { glyph(x,y,*s++,fg,bg); x += 6; }
+    while (*s && x < WIDTH-5*SCALE) { glyph(x,y,*s++,fg,bg); x += 6*SCALE; }
 }
 static void draw_cell(int y, int x) {
-    glyph(2+x*6,18+y*8,screen[y][x] ? screen[y][x] : ' ',0xdb,0x04);
+    glyph((2+x*6)*SCALE,(18+y*8)*SCALE,screen[y][x] ? screen[y][x] : ' ',0xdb,0x04);
 }
 static void redraw_screen(void) {
     for (int y = 0; y < ROWS; y++)
         for (int x = 0; x < COLS; x++) draw_cell(y,x);
 }
-static void draw_cursor(void) { rect(2+col*6,18+row*8+7,5,1,0xff); }
+static void draw_cursor(void) { rect((2+col*6)*SCALE,(18+row*8+7)*SCALE,5*SCALE,SCALE,0xff); }
 static void initialize_screen(void) {
-    rect(0,0,160,240,0x04);
-    rect(0,0,160,16,0x49);
-    text(4,4,"RV32 LINUX",0xff,0x49);
-    rect(0,215,160,25,0x25);
-    text(2,222,"LINUX TERMINAL",0xff,0x25);
+    rect(0,0,WIDTH,HEIGHT,0x04);
+    rect(0,0,WIDTH,16*SCALE,0x49);
+    text(4*SCALE,4*SCALE,"RV32 LINUX",0xff,0x49);
+    rect(0,HEIGHT-25,WIDTH,25,0x25);
+    text(2*SCALE,HEIGHT-18,"LINUX TERMINAL",0xff,0x25);
     redraw_screen();
 }
 static void scroll_up(void) {
@@ -81,7 +107,9 @@ static void line_feed(void) {
     else row++;
 }
 static void erase_line(int first, int last) {
-    for (int x = first; x <= last; x++) { screen[row][x] = 0; draw_cell(row,x); }
+    for (int x = first; x <= last; x++) {
+        if (screen[row][x]) { screen[row][x] = 0; draw_cell(row,x); }
+    }
 }
 static void handle_csi(char c) {
     int n = escape_args[0] ? escape_args[0] : 1;
@@ -103,8 +131,9 @@ static void handle_csi(char c) {
         int mode = escape_args[0];
         for (int screen_row = 0; screen_row < ROWS; screen_row++) {
             for (int screen_col = 0; screen_col < COLS; screen_col++) {
-                if (mode == 2 || (mode == 0 && (screen_row > row || (screen_row == row && screen_col >= col))) ||
-                    (mode == 1 && (screen_row < row || (screen_row == row && screen_col <= col)))) {
+                if (screen[screen_row][screen_col] && (mode == 2 ||
+                    (mode == 0 && (screen_row > row || (screen_row == row && screen_col >= col))) ||
+                    (mode == 1 && (screen_row < row || (screen_row == row && screen_col <= col))))) {
                     screen[screen_row][screen_col] = 0;
                     draw_cell(screen_row,screen_col);
                 }
@@ -145,6 +174,10 @@ static void put_terminal(char c) {
 }
 static void puts_screen(const char *s) { while (*s) put_terminal(*s++); }
 
+#ifdef NEXYS_UPSTREAM
+#include "keyboard.h"
+#endif
+
 static int open_pty(void) {
     int master = sc(56,AT_FDCWD,(long)"/dev/ptmx",2);
     if (master < 0) return master;
@@ -178,11 +211,23 @@ static void start_shell(int master) {
 int main(void) {
     long fd = sc(56,AT_FDCWD,(long)"/dev/mem",2);
     if (fd < 0) return 1;
-    long mapping = call6(222,0,38400,3,1,fd,0x20000);
+    long mapping = call6(222,0,WIDTH*HEIGHT*sizeof(pixel),3,1,fd,FB_PAGE);
     if ((u32)mapping >= 0xfffff001u) return (int)-mapping;
-    fb = (volatile u8 *)mapping;
+    fb = (volatile pixel *)mapping;
+#ifdef NEXYS_UPSTREAM
+    long peripherals = call6(222,0,0x4000,3,1,fd,0x10002);
+    if ((u32)peripherals >= 0xfffff001u) return (int)-peripherals;
+    volatile u32 *video = (volatile u32 *)peripherals;
+    volatile u32 *keyboard = (volatile u32 *)(peripherals+0x3000);
+    keyboard[1] = 0;
+    keyboard[0] = 0xf4;
+#endif
     sc(57,fd,0,0);
     initialize_screen();
+#ifdef NEXYS_UPSTREAM
+    video[2] = 0x87f00000;
+    video[0] = 3;
+#endif
 
     int master = open_pty();
     if (master < 0) { puts_screen("Cannot open terminal\n"); return 1; }
@@ -191,7 +236,11 @@ int main(void) {
     if (child < 0) { puts_screen("Cannot start shell\n"); return 1; }
 
     struct termios old, raw;
+#ifdef NEXYS_UPSTREAM
+    long tty = -1;
+#else
     long tty = sc(29,0,0x5401,(long)&old);
+#endif
     if (tty == 0) {
         raw = old;
         raw.iflag &= ~(0x100u | 0x400u);
@@ -199,12 +248,33 @@ int main(void) {
         raw.cc[6] = 1; raw.cc[5] = 0;
         sc(29,0,0x5402,(long)&raw);
     }
+#ifdef NEXYS_UPSTREAM
+    struct pollfd fds[2] = {{-1,POLLIN,0},{master,POLLIN,0}};
+#else
     struct pollfd fds[2] = {{0,POLLIN,0},{master,POLLIN,0}};
+#endif
     char buf[128];
     draw_cursor();
     for (;;) {
+#ifdef NEXYS_UPSTREAM
+        for (int received = 0; received < 16; received++) {
+            u32 data = keyboard[0];
+            if (!(data & 0x8000)) break;
+            const char *key = keyboard_byte((u8)data);
+            if (key) {
+                int length = 0;
+                while (key[length]) length++;
+                sc(64,master,(long)key,length);
+            }
+        }
+        long long timeout[2] = {0,20000000};
+        long ready = call6(414,(long)fds,2,(long)timeout,0,0,0);
+#else
         long ready = call6(414,(long)fds,2,0,0,0,0);
-        if (ready <= 0) break;
+#endif
+        if (ready == -4) continue;
+        if (ready < 0) break;
+        if (ready == 0) continue;
         if (fds[0].revents & POLLIN) {
             long n = sc(63,0,(long)buf,sizeof(buf));
             if (n <= 0) break;

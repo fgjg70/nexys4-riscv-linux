@@ -1,0 +1,26 @@
+150486: c0010ef4 57ac77b7 rs1=00002000 rs2=00000000 wb=15:57ac7000 satp=800807f7
+150487: c0010ef8 e9d78793 rs1=57ac7000 rs2=0000000a wb=15:57ac6e9d satp=800807f7
+150488: c0010efc 00f72023 rs1=c0e9a000 rs2=57ac6e9d wb=0:c0e9a000 satp=800807f7
+150489: c0010f00 00c12083 rs1=c0e9bf20 rs2=800807f7 wb=1:c03ce498 satp=800807f7
+150490: c0010f04 00812403 rs1=c0e9bf20 rs2=c0e9bf30 wb=8:c0e9bf70 satp=800807f7
+150491: c0010f08 01010113 rs1=c0e9bf20 rs2=00000001 wb=2:c0e9bf30 satp=800807f7
+150492: c0010f0c 00008067 rs1=c03ce498 rs2=00000000 wb=0:c0010f10 satp=800807f7
+150493: c03ce498 f39ff0ef rs1=80044d74 rs2=80041594 wb=1:c03ce49c satp=800807f7
+150494: c03ce3d0 ff010113 rs1=c0e9bf30 rs2=00000001 wb=2:c0e9bf20 satp=800807f7
+150495: c03ce3d4 00812423 rs1=c0e9bf20 rs2=c0e9bf70 wb=8:c0e9bf28 satp=800807f7
+150496: c03ce3d8 00112623 rs1=c0e9bf20 rs2=c03ce49c wb=12:c0e9bf2c satp=800807f7
+150497: c03ce3dc 01010413 rs1=c0e9bf20 rs2=00000001 wb=8:c0e9bf30 satp=800807f7
+150498: c03ce3e0 00c12083 rs1=c0e9bf20 rs2=800807f7 wb=1:c03ce49c satp=800807f7
+150499: c03ce3e4 00812403 rs1=c0e9bf20 rs2=c0e9bf30 wb=8:c0e9bf70 satp=800807f7
+150500: c03ce3e8 01010113 rs1=c0e9bf20 rs2=00000001 wb=2:c0e9bf30 satp=800807f7
+150501: c03ce3ec 00008067 rs1=c03ce49c rs2=00000000 wb=0:c03ce3f0 satp=800807f7
+150502: c03ce49c 10017073 rs1=c0e9bf30 rs2=00000000 wb=0:00000100 satp=800807f7
+150503: c03ce4a0 00100493 rs1=00000000 rs2=c03ce49c wb=9:00000001 satp=800807f7
+150504: c03ce4a4 00b4c797 rs1=00000001 rs2=80000000 wb=15:c0f1a4a4 satp=800807f7
+150505: c03ce4a8 b8978423 rs1=c0f1a4a4 rs2=00000001 wb=8:c0f1a02c satp=800807f7
+Traceback (most recent call last):
+  File "C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\linux_integration\check_linux_retire.py", line 112, in <module>
+    fail(f'Instruction {index}: expected PC {expected_pc:08x}, actual {pc:08x}')
+  File "C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\linux_integration\check_linux_retire.py", line 76, in fail
+    raise RuntimeError(message)
+RuntimeError: Instruction 150506: expected PC c03ce4ac, actual c03d4390

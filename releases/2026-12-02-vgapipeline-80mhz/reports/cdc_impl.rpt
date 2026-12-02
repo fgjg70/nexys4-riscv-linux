@@ -1,0 +1,38 @@
+Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+--------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2018.3 (win64) Build 2405991 Thu Dec  6 23:38:27 MST 2018
+| Date         : Wed Dec  2 15:57:33 2026
+| Host         : chenxi running 64-bit major release  (build 9200)
+| Command      : report_cdc -file C:/tmp/nx4_4cff6a5_vgapipeline_80mhz/reports/cdc_impl.rpt
+| Design       : top_nexys4_ddr
+| Device       : 7a100t-csg324
+| Speed File   : -1  PRODUCTION 1.23 2018-06-13
+--------------------------------------------------------------------------------------------
+
+CDC Report
+
+Severity  Source Clock          Destination Clock                                                                                                                                            CDC Type                 Exceptions           Endpoints  Safe  Unsafe  Unknown  No ASYNC_REG  
+--------  --------------------  -----------------------------------------------------------------------------------------------------------------------------------------------------------  -----------------------  -------------------  ---------  ----  ------  -------  ------------  
+Critical  clk_100m_clk_wiz_0_1  cam_pclk_pin                                                                                                                                                 No Common Primary Clock  Asynch Clock Groups         18    13       5        0             0  
+Critical  input port clock      cam_pclk_pin                                                                                                                                                 No Common Primary Clock  False Path                 477     0       0      477             0  
+Critical  clk_pll_i_1           clk_100m_clk_wiz_0_1                                                                                                                                         User Ignored             Asynch Clock Groups         16    12       4        0             0  
+Critical  input port clock      clk_100m_clk_wiz_0_1                                                                                                                                         No Common Primary Clock  False Path                  51    31       0       20             0  
+Critical  clk_100m_clk_wiz_0_1  clk_25m_clk_wiz_0_1                                                                                                                                          User Ignored             Asynch Clock Groups          3     2       1        0             0  
+Critical  clk_100m_clk_wiz_0_1  clk_pll_i_1                                                                                                                                                  User Ignored             Asynch Clock Groups         58    57       1        0             0  
+Critical  clk_200m_clk_wiz_0_1  clk_pll_i_1                                                                                                                                                  User Ignored             Asynch Clock Groups          1     0       1        0             1  
+Warning   clk_pll_i_1           cam_pclk_pin                                                                                                                                                 No Common Primary Clock  Asynch Clock Groups          9     9       0        0             0  
+Warning   cam_pclk_pin          clk_100m_clk_wiz_0_1                                                                                                                                         No Common Primary Clock  Asynch Clock Groups         15    15       0        0             0  
+Warning   clk_pll_i_1           clk_25m_clk_wiz_0_1                                                                                                                                          User Ignored             Asynch Clock Groups          8     8       0        0             0  
+Warning   cam_pclk_pin          clk_pll_i_1                                                                                                                                                  No Common Primary Clock  Asynch Clock Groups          8     8       0        0             0  
+Warning   clk_25m_clk_wiz_0_1   clk_pll_i_1                                                                                                                                                  User Ignored             Asynch Clock Groups          9     9       0        0             0  
+Info      clk_25m_clk_wiz_0_1   clk_100m_clk_wiz_0_1                                                                                                                                         User Ignored             Asynch Clock Groups          2     2       0        0             0  
+Info      input port clock      clk_25m_clk_wiz_0_1                                                                                                                                          No Common Primary Clock  False Path                   1     1       0        0             0  
+Info      mem_refclk_1          clk_pll_i_1                                                                                                                                                  User Ignored             False Path                   2     2       0        0             0  
+Info      sync_pulse_1          mem_refclk_1                                                                                                                                                 Safely Timed             None                         1     1       0        0             0  
+Info      oserdes_clk_4         oserdes_clkdiv_4                                                                                                                                             Safely Timed             None                        15    15       0        0             0  
+Info      oserdes_clk_5         oserdes_clkdiv_5                                                                                                                                             Safely Timed             None                        13    13       0        0             0  
+Info      oserdes_clk_6         oserdes_clkdiv_6                                                                                                                                             Safely Timed             None                        15    15       0        0             0  
+Info      oserdes_clk_7         oserdes_clkdiv_7                                                                                                                                             Safely Timed             None                        11    11       0        0             0  
+Info      clk_pll_i_1           u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_A.ddr_byte_lane_A/iserdes_clk_1  Safely Timed             None                         8     8       0        0             0  
+Info      clk_pll_i_1           u_memc_ui_top_std/mem_intfc0/ddr_phy_top0/u_ddr_mc_phy_wrapper/u_ddr_mc_phy/ddr_phy_4lanes_0.u_ddr_phy_4lanes/ddr_byte_lane_C.ddr_byte_lane_C/iserdes_clk_1  Safely Timed             None                         8     8       0        0             0  
+

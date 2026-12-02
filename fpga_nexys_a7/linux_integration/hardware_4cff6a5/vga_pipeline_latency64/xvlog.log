@@ -1,0 +1,8 @@
+INFO: [VRFC 10-2263] Analyzing SystemVerilog file "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/common/async_fifo.v" into library work
+INFO: [VRFC 10-311] analyzing module async_fifo
+INFO: [VRFC 10-2263] Analyzing SystemVerilog file "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/soc/mig_ddr2_bridge.v" into library work
+INFO: [VRFC 10-311] analyzing module mig_ddr2_bridge
+INFO: [VRFC 10-2263] Analyzing SystemVerilog file "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/video/vga_dma.v" into library work
+INFO: [VRFC 10-311] analyzing module vga_dma
+INFO: [VRFC 10-2263] Analyzing SystemVerilog file "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vga_pipeline_latency64/tb_vga_bandwidth.v" into library work
+INFO: [VRFC 10-311] analyzing module tb_vga_bandwidth

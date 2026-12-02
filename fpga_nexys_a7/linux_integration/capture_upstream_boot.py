@@ -22,7 +22,7 @@ if hashlib.sha256(bitstream.read_bytes()).hexdigest().upper() != record['bitstre
     raise RuntimeError('Bitstream checksum mismatch')
 evidence = args.evidence_dir.resolve()
 evidence.mkdir(exist_ok=True)
-with serial.Serial(args.port, 115200, timeout=0.2, write_timeout=10) as port:
+with serial.Serial(args.port, record.get('bootrom_uart_baud', 115200), timeout=0.2, write_timeout=10) as port:
     previous = port.read(max(1, port.in_waiting))
     (evidence / 'previous_uart.bin').write_bytes(previous)
     with (evidence / 'jtag.log').open('wb') as jtag_log:

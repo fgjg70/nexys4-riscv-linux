@@ -1,0 +1,18 @@
+{
+  "runtime_completed": true,
+  "linux619_running": true,
+  "terminal_process_running": true,
+  "vga_control": 3,
+  "vga_framebuffer": 2280652800,
+  "vga_status_samples": [
+    "0xcd4f0001",
+    "0xcdc60001",
+    "0xce3c0001",
+    "0xceb30001",
+    "0xcf2a0001"
+  ],
+  "vga_underrun_after_clear": false,
+  "vga_frame_counter_advanced": true,
+  "physical_display_confirmation_pending": true,
+  "passed": true
+}

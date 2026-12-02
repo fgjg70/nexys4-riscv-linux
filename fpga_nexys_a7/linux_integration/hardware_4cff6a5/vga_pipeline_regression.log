@@ -1,0 +1,36 @@
+=== Running strict Verilog regression [xsim | default(radix-2)] ===
+  [PASS] tb_units           (11.8s)
+  [PASS] tb_core_basic      (11.1s)
+  [PASS] tb_core_m_ext      (3.1s)
+  [PASS] tb_core_amo        (3.1s)
+  [PASS] tb_core_trap       (3.1s)
+  [PASS] tb_core_priv_ext   (3.0s)
+  [PASS] tb_soc_mmio        (11.5s)
+  [PASS] tb_soc_timer_irq   (3.7s)
+  [PASS] tb_soc_wfi_vec     (3.4s)
+  [PASS] tb_sw_hello        (11.9s)
+  [PASS] tb_linux_soc       (19.5s)
+  [PASS] tb_soc_priv_s      (3.1s)
+  [PASS] tb_soc_sv32        (4.0s)
+  [PASS] tb_bootrom_linux   (22.4s)
+  [PASS] tb_periph_stage2   (29.6s)
+RESULT : PASS (15/15) [xsim | default(radix-2)]
+
+=== Running strict Verilog regression [xsim | DIV_RADIX4] ===
+  [PASS] tb_units           (10.2s)
+  [PASS] tb_core_basic      (11.0s) [DIV_RADIX4]
+  [PASS] tb_core_m_ext      (3.1s) [DIV_RADIX4]
+  [PASS] tb_core_amo        (3.1s) [DIV_RADIX4]
+  [PASS] tb_core_trap       (3.0s) [DIV_RADIX4]
+  [PASS] tb_core_priv_ext   (3.2s) [DIV_RADIX4]
+  [PASS] tb_soc_mmio        (12.0s) [DIV_RADIX4]
+  [PASS] tb_soc_timer_irq   (3.9s) [DIV_RADIX4]
+  [PASS] tb_soc_wfi_vec     (3.8s) [DIV_RADIX4]
+  [PASS] tb_sw_hello        (12.2s) [DIV_RADIX4]
+  [PASS] tb_linux_soc       (18.1s) [DIV_RADIX4]
+  [PASS] tb_soc_priv_s      (3.1s) [DIV_RADIX4]
+  [PASS] tb_soc_sv32        (4.3s) [DIV_RADIX4]
+  [PASS] tb_bootrom_linux   (26.7s) [DIV_RADIX4]
+  [PASS] tb_periph_stage2   (30.4s)
+RESULT : PASS (15/15) [xsim | DIV_RADIX4]
+

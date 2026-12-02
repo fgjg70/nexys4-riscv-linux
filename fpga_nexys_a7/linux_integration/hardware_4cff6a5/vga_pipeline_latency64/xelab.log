@@ -1,0 +1,18 @@
+Vivado Simulator 2018.3
+Copyright 1986-1999, 2001-2018 Xilinx, Inc. All Rights Reserved.
+Running: E:/Vivado/2018.3/bin/unwrapped/win64.o/xelab.exe tb_vga_bandwidth -s vga_bandwidth 
+Multi-threading is on. Using 6 slave threads.
+Starting static elaboration
+WARNING: [VRFC 10-3645] port 'wr_level' remains unconnected for this instance [C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/soc/mig_ddr2_bridge.v:103]
+WARNING: [VRFC 10-3645] port 'wr_level' remains unconnected for this instance [C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/rtl/soc/mig_ddr2_bridge.v:126]
+Completed static elaboration
+Starting simulation data flow analysis
+Completed simulation data flow analysis
+Time Resolution for simulation is 1ps
+Compiling module work.async_fifo(DATA_W=172,ADDR_W=4)
+Compiling module work.async_fifo(DATA_W=128,ADDR_W=3)
+Compiling module work.mig_ddr2_bridge
+Compiling module work.async_fifo(DATA_W=128,ADDR_W=7)
+Compiling module work.vga_dma_default
+Compiling module work.tb_vga_bandwidth
+Built simulation snapshot vga_bandwidth

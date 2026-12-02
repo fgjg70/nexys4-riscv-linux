@@ -53,6 +53,7 @@ module vga_dma #(
   // ==========================================================================
   wire         fifo_wr_en;
   wire         fifo_wr_full;
+  wire [FIFO_ADDR_W:0] fifo_wr_level;
   wire         fifo_rd_en;
   wire [127:0] fifo_rd_data;
   wire         fifo_rd_empty;
@@ -66,6 +67,7 @@ module vga_dma #(
     .wr_en        (fifo_wr_en),
     .wr_data      (dma_rd_data),
     .wr_full      (fifo_wr_full),
+    .wr_level     (fifo_wr_level),
     .wr_ovf_pulse (),
     .rd_clk       (vga_clk),
     .rd_rst       (vga_rst),
@@ -182,14 +184,15 @@ module vga_dma #(
   localparam D_RUN  = 1'b1;
 
   reg        d_state;
-  reg        in_flight;
+  reg [3:0]  in_flight;
   reg [22:0] cur_line;      // 16 字节对齐行地址 (byte_addr[26:4])
   reg [15:0] bursts_left;
 
-  assign dma_rd_req  = (d_state == D_RUN) && en_m2 && !in_flight &&
-                       (bursts_left != 16'd0) && !fifo_wr_full;
+  assign dma_rd_req  = (d_state == D_RUN) && en_m2 && (in_flight < 4'd8) &&
+                       (bursts_left != 16'd0) && !fifo_wr_full &&
+                       ((fifo_wr_level + in_flight) < (1 << FIFO_ADDR_W));
   assign dma_rd_addr = {1'b0, cur_line, 3'b000};
-  assign fifo_wr_en  = (d_state == D_RUN) && in_flight && dma_rd_valid;
+  assign fifo_wr_en  = (d_state == D_RUN) && (in_flight != 0) && dma_rd_valid;
 
   always @(posedge mig_clk or posedge mig_rst) begin
     if (mig_rst) begin
@@ -199,7 +202,7 @@ module vga_dma #(
       fs_m2       <= 1'b0;
       fs_m3       <= 1'b0;
       d_state     <= D_IDLE;
-      in_flight   <= 1'b0;
+      in_flight   <= 4'd0;
       cur_line    <= 23'h7F0000;
       bursts_left <= 16'd0;
     end
@@ -212,7 +215,7 @@ module vga_dma #(
 
       case (d_state)
         D_IDLE: begin
-          in_flight <= 1'b0;
+          in_flight <= 4'd0;
           if (init_calib_complete && en_m2 && fs_pulse) begin
             cur_line    <= fb_base_sys[26:4];
             bursts_left <= TOTAL_BURSTS;
@@ -222,18 +225,16 @@ module vga_dma #(
 
         D_RUN: begin
           if (dma_rd_req && dma_rd_gnt) begin
-            in_flight <= 1'b1;
             cur_line  <= cur_line + 23'd1;
+            bursts_left <= bursts_left - 16'd1;
           end
 
-          if (in_flight && dma_rd_valid) begin
-            in_flight   <= 1'b0;
-            bursts_left <= bursts_left - 16'd1;
-            if ((bursts_left == 16'd1) || !en_m2) begin
-              d_state <= D_IDLE;
-            end
-          end
-          else if (!in_flight && ((bursts_left == 16'd0) || !en_m2)) begin
+          case ({dma_rd_req && dma_rd_gnt, fifo_wr_en})
+            2'b10: in_flight <= in_flight + 4'd1;
+            2'b01: in_flight <= in_flight - 4'd1;
+            default: ;
+          endcase
+          if ((in_flight == 0) && ((bursts_left == 16'd0) || !en_m2)) begin
             d_state <= D_IDLE;
           end
         end

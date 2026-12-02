@@ -271,12 +271,15 @@ module mig_ddr2_bridge #(
     M_LAUNCH   = 3'd1,
     M_WRITE    = 3'd2,
     M_READ_CMD = 3'd3,
-    M_READ_DAT = 3'd4;
+    M_READ_DAT = 3'd4,
+    M_VGA_READ = 3'd5;
 
   reg [2:0] m_state;
   reg       cmd_done;
   reg       wdf_done;
   reg       m_rd_owner;   // 0 = CPU (u_rsp_fifo), 1 = VGA Read DMA (dma_rd_*)
+  reg [3:0] vga_pending;
+  reg [3:0] vga_batch_count;
   reg [1:0] arb_ptr;      // 3 路轮询指针: 0=VGA Read, 1=CAM Write, 2=CPU
 
   wire         m_is_wr = req_rd_data[171];
@@ -316,10 +319,12 @@ module mig_ddr2_bridge #(
   end
 
   assign req_rd_en    = pick_cpu;
-  assign dma_rd_gnt   = pick_vga;
+  wire take_vga_follow = (m_state == M_VGA_READ) && (!app_en || app_rdy) &&
+                         dma_rd_req && (vga_batch_count < 4'd8);
+  assign dma_rd_gnt   = pick_vga || take_vga_follow;
   assign dma_wr_gnt   = pick_cam;
   assign rsp_wr_en    = (m_state == M_READ_DAT) && !m_rd_owner && app_rd_data_valid && !rsp_wr_full;
-  assign dma_rd_valid = (m_state == M_READ_DAT) &&  m_rd_owner && app_rd_data_valid;
+  assign dma_rd_valid = (m_state == M_VGA_READ) && app_rd_data_valid;
   assign dma_rd_data  = app_rd_data;
 
   always @(posedge mig_clk or posedge mig_rst) begin
@@ -334,6 +339,8 @@ module mig_ddr2_bridge #(
       cmd_done     <= 1'b0;
       wdf_done     <= 1'b0;
       m_rd_owner     <= 1'b0;
+      vga_pending    <= 4'd0;
+      vga_batch_count <= 4'd0;
       arb_ptr        <= 2'd0;
       dma_wr_tgl_mig <= 1'b0;
     end
@@ -344,11 +351,13 @@ module mig_ddr2_bridge #(
           app_wdf_wren <= 1'b0;
           if (pick_vga) begin
             m_rd_owner <= 1'b1;
+            vga_pending <= 4'd1;
+            vga_batch_count <= 4'd1;
             arb_ptr    <= 2'd1;
             app_addr   <= dma_rd_addr;
             app_cmd    <= CMD_READ;
             app_en     <= 1'b1;
-            m_state    <= M_READ_CMD;
+            m_state    <= M_VGA_READ;
           end
           else if (pick_cam) begin
             m_rd_owner     <= 1'b0;
@@ -369,6 +378,26 @@ module mig_ddr2_bridge #(
             m_rd_owner <= 1'b0;
             arb_ptr    <= 2'd0;
             m_state    <= M_LAUNCH;
+          end
+        end
+
+        M_VGA_READ: begin
+          if (!app_en || app_rdy) begin
+            app_en <= take_vga_follow;
+            if (take_vga_follow) begin
+              app_addr <= dma_rd_addr;
+              app_cmd <= CMD_READ;
+              vga_batch_count <= vga_batch_count + 4'd1;
+            end
+          end
+          case ({take_vga_follow, app_rd_data_valid})
+            2'b10: vga_pending <= vga_pending + 4'd1;
+            2'b01: vga_pending <= vga_pending - 4'd1;
+            default: ;
+          endcase
+          if ((vga_pending == 4'd1) && app_rd_data_valid && !take_vga_follow) begin
+            app_en <= 1'b0;
+            m_state <= M_IDLE;
           end
         end
 

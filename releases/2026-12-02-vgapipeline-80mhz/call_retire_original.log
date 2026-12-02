@@ -1,0 +1,56 @@
+=== ����嵥 (4148 �ֽھ���, ��� C:\Users\chenq\Desktop\RISCV\FPGA-main\fpga_nexys_a7\linux_integration\hardware_90f62b5\call_retire_probe.hex) ===
+80000000: 80010437      li s0, 0x80010000
+80000004: 123454b7      li s1, 0x12345678
+80000008: 67848493      li s1, 0x12345678
+8000000c: deadc0b7      li ra, 0xdeadbeec
+80000010: eec08093      li ra, 0xdeadbeec
+80000014: 7ed0006f      j callsite
+80000040: 800012b7      li t0, 0x80001010
+80000044: 01028293      li t0, 0x80001010
+80000048: 7c509ae3      bne ra, t0, fail
+8000004c: 00008067      ret
+80001000: 00000013      nop
+80001004: 00000013      nop
+80001008: 00940023      sb s1, 0(s0)
+8000100c: 834ff0ef      jal ra, callee
+80001010: 00000537      li a0, 1
+80001014: 00150513      li a0, 1
+80001018: 00c0006f      j finish
+8000101c: 00000537      li a0, 2
+80001020: 00250513      li a0, 2
+80001024: 8003f2b7      li t0, 0x8003f000
+80001028: 00a2a023      sw a0, 0(t0)
+8000102c: 0000100f      fence.i
+80001030: 0000006f      j stop
+=== ��ǩ ===
+_start       = 0x80000000
+after_call   = 0x80001010
+callee       = 0x80000040
+callsite     = 0x80001000
+fail         = 0x8000101c
+finish       = 0x80001024
+stop         = 0x80001030
+=== Running strict Verilog regression [xsim | DIV_RADIX4] ===
+  [FAIL] call_retire_probe (rc=0, 16.1s)
+
+****** xsim v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:38:27 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source xsim.dir/snap_tb_linux_soc/xsim_script.tcl
+# xsim {snap_tb_linux_soc} -testplusarg ram=C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_90f62b5/call_retire_probe.hex -testplusarg ram_lat=15 -testplusarg max_cycles=500000 -autoloadwcfg -runall
+Vivado Simulator 2018.3
+Time resolution is 1 ps
+run -all
+[btb] LUTRAM 8-BIT EPOCH BTB + 8K-BRAM BIMODAL TAKEN-ONLY ACTIVE: BTB=128 (IDX=7 TAG=23 PC_TOP=32) PHT=8192
+[muldiv] DIV_RADIX4 ACTIVE: pipelined radix-4 divider (1+16+1 cycles)
+[tb_linux_soc] loaded unified RAM image: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_90f62b5/call_retire_probe.hex
+[tb_linux_soc] reset released, PC=0x00001000 (BootROM), ram_lat=15, max_cycles=500000
+
+[tb_linux_soc] FAIL: test failed with tohost=0x00000002 (code 2), cycles=1437
+  RESULT : FAIL
+$finish called at time : 28830 ns : File "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/nexys4-riscv-linux/sim/tb_linux_soc.v" Line 280
+exit
+INFO: [Common 17-206] Exiting xsim at Tue Dec  1 23:52:25 2026...
+

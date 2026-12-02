@@ -1,0 +1,24 @@
+#-----------------------------------------------------------
+# xsim v2018.3 (64-bit)
+# SW Build 2405991 on Thu Dec  6 23:38:27 MST 2018
+# IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+# Start of session at: Wed Dec  2 15:26:59 2026
+# Process ID: 13000
+# Current directory: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vga_pipeline_latency64
+# Command line: xsim.exe -mode tcl -source {xsim.dir/vga_bandwidth/xsim_script.tcl}
+# Log file: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vga_pipeline_latency64/xsim.log
+# Journal file: C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vga_pipeline_latency64\xsim.jou
+#-----------------------------------------------------------
+source xsim.dir/vga_bandwidth/xsim_script.tcl
+# xsim {vga_bandwidth} -autoloadwcfg -runall
+Vivado Simulator 2018.3
+Time resolution is 1 ps
+run -all
+FRAME 1 pixels=307200 mismatches=0 underruns=0 CPU=6483 reads=44883/44883
+FRAME 2 pixels=614400 mismatches=0 underruns=0 CPU=12966 reads=89766/89766
+FRAME 3 pixels=921600 mismatches=0 underruns=0 CPU=19449 reads=134649/134649
+VGA_BANDWIDTH_PASS
+$finish called at time : 50400980 ns : File "C:/Users/chenq/Desktop/RISCV/FPGA-main/fpga_nexys_a7/linux_integration/hardware_4cff6a5/vga_pipeline_latency64/tb_vga_bandwidth.v" Line 115
+run: Time (s): cpu = 00:00:00 ; elapsed = 00:01:18 . Memory (MB): peak = 219.777 ; gain = 0.000
+exit
+INFO: [Common 17-206] Exiting xsim at Wed Dec  2 15:28:21 2026...

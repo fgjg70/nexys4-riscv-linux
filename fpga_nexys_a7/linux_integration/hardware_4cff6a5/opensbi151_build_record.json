@@ -1,0 +1,29 @@
+{
+  "repository": "https://github.com/riscv-software-src/opensbi.git",
+  "tag": "v1.5.1",
+  "commit": "43cace6c3671e5172d0df0a8963e552bb04b7b20",
+  "source_modified": false,
+  "firmware": "C:\\Users\\chenq\\Desktop\\RISCV\\FPGA-main\\fpga_nexys_a7\\linux_integration\\opensbi-v1.5.1-verified\\build\\platform\\generic\\firmware\\fw_jump.bin",
+  "firmware_sha256": "7999ECED15EDB2A940D37687C0A74581DF311E527EA7DA8084C413A9EA2091E5",
+  "firmware_bytes": 268080,
+  "isa": "rv32ima_zicsr_zifencei",
+  "sbi_version": "2.0",
+  "build_arguments": [
+    "-j8",
+    "PLATFORM=generic",
+    "PLATFORM_RISCV_XLEN=32",
+    "PLATFORM_RISCV_ISA=rv32ima_zicsr_zifencei",
+    "PLATFORM_RISCV_ABI=ilp32",
+    "FW_TEXT_START=0x80000000",
+    "FW_JUMP_ADDR=0x80400000",
+    "FW_JUMP_FDT_ADDR=0x82200000",
+    "LLVM=1",
+    "CC=clang",
+    "LD=ld.lld",
+    "AR=llvm-ar",
+    "OBJCOPY=llvm-objcopy",
+    "OPENSBI_LD_PIE=y",
+    "OPENSBI_LD_EXCLUDE_LIBS=y",
+    "FW_PAYLOAD=n"
+  ]
+}

@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import struct
 import sys
@@ -29,10 +30,20 @@ parser.add_argument('--probe-reg-decode', action='store_true')
 parser.add_argument('--probe-fdt-library', action='store_true')
 parser.add_argument('--probe-uart-library', action='store_true')
 parser.add_argument('--reset-from-probe', action='store_true')
+parser.add_argument('--probe-kernel-fault', action='store_true')
+parser.add_argument('--probe-sbi-registers', choices=['bare', 'sv32'])
 parser.add_argument('--skip-kernel', action='store_true')
 parser.add_argument('--observe-seconds', type=float, default=180)
 parser.add_argument('--output-dir', type=Path, default=OUTPUT)
+parser.add_argument('--build-record', type=Path)
+parser.add_argument('--firmware', type=Path)
 args = parser.parse_args()
+board = json.loads(args.build_record.read_text(encoding='utf-8-sig')) if args.build_record else {}
+cpu_clock = board.get('cpu_clock_hz', 100000000)
+slow_baud = board.get('bootrom_uart_baud', 115200)
+fast_baud = board.get('fast_uart_baud', 625000)
+if args.probe_sbi_registers and (args.diagnose_opensbi or args.probe_kernel_fault):
+    parser.error('The SBI register probe must run independently')
 OUTPUT = args.output_dir.resolve()
 OUTPUT.mkdir(parents=True, exist_ok=True)
 if args.skip_kernel and not args.diagnose_opensbi:
@@ -43,14 +54,23 @@ if sum(probe_flags) > 1 or (any(probe_flags) and not args.diagnose_opensbi):
 if args.already_fast and args.reset_from_probe:
     parser.error('--already-fast cannot be combined with --reset-from-probe')
 kernel_path = ROOT / 'sv32_linux_75/linux-6.19.5.Image'
-firmware_path = ROOT / 'opensbi-1.5.1/build/platform/generic/firmware/fw_jump.bin'
+firmware_path = args.firmware.resolve() if args.firmware else ROOT / 'opensbi-v1.5.1-verified/build/platform/generic/firmware/fw_jump.bin'
+if args.diagnose_opensbi and not args.firmware:
+    firmware_path = ROOT / 'opensbi-1.5.1/build/platform/generic/firmware/fw_jump.bin'
+if args.diagnose_opensbi and firmware_path != ROOT / 'opensbi-1.5.1/build/platform/generic/firmware/fw_jump.bin':
+    parser.error('OpenSBI diagnostic patches require the original 1.3.1 firmware layout')
 tree = fdt.parse_dts((ROOT / 'nexys4-riscv-linux/sw/linux/nexys4_rv32_sv32.dts').read_text(encoding='utf-8'))
 tree.set_property('serial0', '/soc/serial@10000000', '/aliases')
 tree.set_property('spi0', '/soc/spi@10001100', '/aliases')
 tree.set_property('bootargs', 'console=hvc0 earlycon=sbi keep_bootcon root=/dev/ram0 rdinit=/bin/sh loglevel=8', '/chosen')
-dtb_path = OUTPUT / 'linux619_100mhz.dtb'
+tree.set_property('clock-frequency', cpu_clock, '/cpus/cpu@0')
+tree.set_property('timebase-frequency', board.get('clint_timebase_hz', 1000000), '/cpus')
+tree.set_property('clock-frequency', cpu_clock, '/clock-100m')
+tree.set_property('clock-frequency', cpu_clock, '/soc/serial@10000000')
+tree.set_property('model', f'Nexys 4 DDR RV32IMA-Sv32 Linux SoC ({cpu_clock//1000000} MHz)', '/')
+dtb_path = OUTPUT / f'linux619_{cpu_clock//1000000}mhz.dtb'
 dtb_path.write_bytes(tree.to_dtb(version=17))
-(OUTPUT / 'linux619_100mhz.dts').write_text(tree.to_dts(), encoding='utf-8')
+dtb_path.with_suffix('.dts').write_text(tree.to_dts(), encoding='utf-8')
 kernel = kernel_path.read_bytes()
 firmware = firmware_path.read_bytes()
 if args.diagnose_opensbi:
@@ -75,21 +95,27 @@ manifest = {'kernel': str(kernel_path), 'kernel_sha256': hashlib.sha256(kernel).
             'firmware': str(firmware_path), 'firmware_sha256': hashlib.sha256(firmware).hexdigest(),
             'dtb': str(dtb_path), 'kernel_address': '0x80400000', 'dtb_address': '0x82200000',
             'diagnostic_firmware': args.diagnose_opensbi,
+            'kernel_ram_fault_probe': args.probe_kernel_fault,
+            'sbi_register_probe': args.probe_sbi_registers,
+            'cpu_clock_hz': cpu_clock, 'bootrom_uart_baud': slow_baud,
+            'fast_uart_baud': fast_baud,
             'flash_written': False, 'sd_written': False}
 if manifest['kernel_sha256'] != 'd5800f5b95c766c811f6bf6f2e5888c79bb92b8cae9f4bdbf9d2feb61c0c18a2':
     raise RuntimeError('Original Linux 6.19 image checksum changed')
+if args.probe_sbi_registers:
+    kernel = (HELPERS / f'sbi_register_probe_{args.probe_sbi_registers}.bin').read_bytes()
 (OUTPUT / 'linux619_inputs.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
 if args.prepare_only:
     print(json.dumps(manifest, indent=2))
     raise SystemExit(0)
 
 
-def send_frame(port, payload, address, entry=0, dtb=0, slow=False):
+def send_frame(port, payload, address, entry=0, dtb=0, slow=False, retries=2):
     header = b'NX4U' + struct.pack('<IIII', address, len(payload), entry, dtb)
     for byte in header:
         port.write(bytes([byte]))
         time.sleep(0.003 if slow else 0.001)
-    packet = 32 if slow else 128
+    packet = 32 if slow else 64
     for offset in range(0, len(payload), packet):
         port.write(payload[offset:offset+packet])
         if slow:
@@ -103,6 +129,9 @@ def send_frame(port, payload, address, entry=0, dtb=0, slow=False):
     port.timeout = previous_timeout
     expected = sum(payload) & 0xffffffff
     if len(result) != 4 or struct.unpack('<I', result)[0] != expected:
+        if len(result) == 4 and not entry and not slow and retries:
+            print(f'Retrying completed frame after checksum mismatch at 0x{address:08x}', flush=True)
+            return send_frame(port, payload, address, retries=retries-1)
         raise RuntimeError(f'Upload failed at 0x{address:08x}: checksum {result.hex()}, expected {expected:08x}')
 
 
@@ -120,7 +149,7 @@ def read_crc(port, address, length):
     return struct.unpack('<I', result)[0]
 
 
-with serial.Serial('COM20', 625000 if args.already_fast else 115200, timeout=0.2, write_timeout=30) as port:
+with serial.Serial('COM20', fast_baud if args.already_fast else slow_baud, timeout=0.2, write_timeout=30) as port:
     port.reset_input_buffer()
     if args.reset_from_probe:
         port.write(b'R')
@@ -133,7 +162,7 @@ with serial.Serial('COM20', 625000 if args.already_fast else 115200, timeout=0.2
     if not args.already_fast:
         loader = (HELPERS / 'fast_uart.bin').read_bytes()
         send_frame(port, loader, 0x80300000, 0x80300000, slow=True)
-        port.baudrate = 625000
+        port.baudrate = fast_baud
         port.write(b'!')
         banner = bytearray()
         deadline = time.monotonic() + 5
@@ -168,6 +197,12 @@ with serial.Serial('COM20', 625000 if args.already_fast else 115200, timeout=0.2
             raise RuntimeError('Device tree memory CRC mismatch')
         if args.diagnose_opensbi:
             send_frame(port, (HELPERS / 'opensbi_hang_probe.bin').read_bytes(), 0x80380000)
+        if args.probe_kernel_fault:
+            probe = (HELPERS / 'kernel_fault_probe.bin').read_bytes()
+            if len(probe) > 4096:
+                raise RuntimeError('Kernel fault probe is too large')
+            send_frame(port, probe, 0x80c9d000)
+            send_frame(port, struct.pack('<II', 0xc089d2b7, 0x00028067), 0x807c6e40)
         send_frame(port, firmware, 0x80000000)
         if read_crc(port, 0x80000000, len(firmware)) != zlib.crc32(firmware):
             raise RuntimeError('OpenSBI memory CRC mismatch')
@@ -176,8 +211,10 @@ with serial.Serial('COM20', 625000 if args.already_fast else 115200, timeout=0.2
             entry = probe_symbols['uart_parse_entry']
         send_frame(port, b'', entry, entry, 0x82200000)
         log.write('Kernel, DTB and OpenSBI transferred and checksum verified\n')
-    port.baudrate = 115200
+    port.baudrate = slow_baud
     port.write(b'?')
+    port.flush()
+    port.baudrate = 115200
     captured = bytearray()
     deadline = time.monotonic() + args.observe_seconds
     commands_sent = False
@@ -197,6 +234,12 @@ with serial.Serial('COM20', 625000 if args.already_fast else 115200, timeout=0.2
                     time.sleep(0.003)
                 commands_sent = True
             diagnostic_observed = b'TRAP_A0_A7=' in captured and captured.rstrip().endswith(b'00000000')
+            if args.probe_kernel_fault and b'KERNEL_FAULT_END' in captured:
+                diagnostic_observed = True
+                break
+            if args.probe_sbi_registers and re.search(rb'SBI_REGS_X1_X31=\s*((?:[0-9A-F]{8}\s+){31})SBI_REGS_END', captured):
+                diagnostic_observed = True
+                break
             if any(line.strip() == b'LINUX619_SHELL_CONFIRMED' for line in captured.splitlines()) and commands_sent:
                 time.sleep(1)
                 remaining = port.read(port.in_waiting or 1)
@@ -208,7 +251,19 @@ with serial.Serial('COM20', 625000 if args.already_fast else 115200, timeout=0.2
                'linux_banner_observed': 'Linux version 6.19.5' in text,
                'probe_output_observed': diagnostic_observed,
                'shell_confirmed': commands_sent and any(line.strip() == 'LINUX619_SHELL_CONFIRMED' for line in text.splitlines())}
+    if args.probe_sbi_registers and diagnostic_observed:
+        values = re.search(r'SBI_REGS_X1_X31=\s*((?:[0-9A-F]{8}\s+){31})SBI_REGS_END', text).group(1).split()
+        expected = {index: 0x50000000 | index for index in range(1, 32)}
+        expected[2] = 0x82100000
+        expected[17] = 1
+        checked = [index for index in expected if index not in [5, 10, 11]]
+        mismatches = {str(index): {'expected': expected[index], 'actual': int(values[index-1], 16)}
+                      for index in checked if int(values[index-1], 16) != expected[index]}
+        summary['sbi_preserved_registers'] = not mismatches
+        summary['sbi_register_mismatches'] = mismatches
     (OUTPUT / 'linux619_boot_summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
     print(json.dumps(summary, indent=2), flush=True)
-    if not summary['shell_confirmed'] and not (args.diagnose_opensbi and diagnostic_observed):
+    if args.probe_sbi_registers and not summary.get('sbi_preserved_registers'):
+        raise RuntimeError('SBI register preservation failed; inspect the diagnostic log')
+    if not summary['shell_confirmed'] and not ((args.diagnose_opensbi or args.probe_kernel_fault or args.probe_sbi_registers) and diagnostic_observed):
         raise RuntimeError('Linux shell not confirmed; inspect boot UART log')
