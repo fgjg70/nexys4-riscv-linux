@@ -21,6 +21,7 @@ module load_store_unit (
   input  wire [31:0] req_addr,
   input  wire [31:0] req_wdata,
   input  wire        req_cancel,
+  input  wire        ex_hold,
   input  wire        req_needs_split,
 
   // RV32A 原子指令接口
@@ -98,18 +99,23 @@ module load_store_unit (
   wire amo_wr       = amo_active & amo_phase;
   wire amo_no_write = amo_lr || (amo_sc && !sc_ok_r);
 
+  // 关键保护 (ex_hold): 当 EX 级多拍指令 (mul/div) 冻结 EX/MEM (hold_mem=1) 时，
+  // 严禁在 S_IDLE 提前向 D-Cache/MMIO 发射总线请求，杜绝 EX/MEM 停顿期间同一条
+  // MMIO 写/读被重复执行多次或丢弃 dbus_fault!
+  wire req_block = req_cancel || ex_hold;
+
   assign dmem_wdata = (state == S_AMO)  ? amo_newdata
                     : (state == S_IDLE) ? store_shifted[31:0]
                                         : store_shifted[63:32];
-  assign dmem_wstrb = req_cancel ? 4'b0000
+  assign dmem_wstrb = req_block ? 4'b0000
                     : (state == S_AMO) ? ((amo_wr && !amo_no_write) ? 4'b1111 : 4'b0000)
                     : (req_write && (state != S_TAIL))
                       ? ((state == S_IDLE) ? head_strb : tail_strb) : 4'b0000;
-  assign dmem_we    = !req_cancel && (
+  assign dmem_we    = !req_block && (
                         (state == S_AMO) ? (amo_wr && !amo_no_write)
                                          : (req_write && (state != S_TAIL))
                       );
-  assign dmem_re    = !req_cancel && (
+  assign dmem_re    = !req_block && (
                         (state == S_IDLE) ? (req_read || (amo_en && !amo_sc))
                       : (state == S_HEAD) ? req_read
                       :                     1'b0
@@ -158,7 +164,7 @@ module load_store_unit (
   // MEM 拍 L0D 0 拍快读资格与字节提取 (仅限单字对齐 Load，拆分/AMO 走原有安全多拍路径)
   // dbus_l0_en 送入 dcache 并行门控 l0_ctrl_ok，使 dbus_fast_hit 直通为 fast_load_hit (零额外 LUT)
   assign dbus_l0_en    = (state == S_IDLE) && req_read && !req_write &&
-                         !needs_split && !amo_en && !req_cancel;
+                         !needs_split && !amo_en && !req_block;
   assign fast_load_hit = dbus_fast_hit;
 
   wire [31:0] fast_raw = (off == 2'd0) ? dbus_fast_rdata :
@@ -204,7 +210,7 @@ module load_store_unit (
       amo_mode_r <= 1'b0;
       res_valid  <= 1'b0;
     end
-    else if (!dbus_stall) begin
+    else if (!dbus_stall && !ex_hold) begin
       case (state)
         S_IDLE:  if (amo_en)           state <= S_AMO;
                  else if (needs_split) state <= S_HEAD;

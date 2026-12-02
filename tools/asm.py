@@ -354,9 +354,14 @@ def encode(mn, ops, pc, labels):
         return [(4, i_type(0, reg(ops[1]), 0, reg(ops[0]), 0b0010011))]
     if mn == 'li':
         rd = reg(ops[0])
+        is_sym = False
+        try:
+            int(ops[1].strip(), 0)
+        except ValueError:
+            is_sym = True
         hi, lo = li_split(value(ops[1], labels))
         out = [(4, u_type(hi, rd, 0b0110111))]
-        if lo != 0 or hi == 0:
+        if is_sym or lo != 0 or hi == 0:
             out.append((4, i_type(lo, rd, 0, rd, 0b0010011)))
         return out
     if mn == 'j':

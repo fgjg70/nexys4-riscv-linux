@@ -15,6 +15,7 @@ module muldiv #(
 )(
   input  wire            clk,
   input  wire            rst,
+  input  wire            cancel,
 
   input  wire [4:0]      op,
   input  wire [XLEN-1:0] a,
@@ -118,6 +119,14 @@ module muldiv #(
 `ifdef DIV_RADIX4
       div_st     <= DIV_IDLE;
       dvsr3      <= 34'd0;
+`else
+      busy_r     <= 1'b0;
+`endif
+    end
+    else if (cancel) begin
+      done_r     <= 1'b0;
+`ifdef DIV_RADIX4
+      div_st     <= DIV_IDLE;
 `else
       busy_r     <= 1'b0;
 `endif

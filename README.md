@@ -20,7 +20,7 @@ digital/
 │   └── camera/       # JA+JB Pmod OV5640 16-bit SCCB（ov5640_sccb.v）+ 异步采集（ov5640_capture.v）+ 75 MHz MIG 双缓冲 Write DMA（cam_dma.v）
 ├── fpga/
 │   └── nexys4_ddr/   # 实板顶层 top_nexys4_ddr.v、nexys4_ddr.xdc、官方 mig.prj、build_project.tcl（支持 bist/linux 双 ROM）、synth_ooc.tcl
-├── sim/              # 严格纯 Verilog 回归测试台（30/30 双模式：含 tb_soc_priv_s / tb_soc_sv32 / tb_bootrom_linux / tb_linux_soc / tb_periph_stage2）+ verilator/ 高速交互仿真平台（含 --fb-dump 截图）
+├── sim/              # 严格纯 Verilog 回归测试台（32/32 双模式：含 tb_soc_priv_s / tb_soc_sv32 / tb_soc_pipe_hazards / tb_bootrom_linux / tb_linux_soc / tb_periph_stage2）+ verilator/ 高速交互仿真平台（含 --fb-dump 截图）
 ├── sw/
 │   ├── bench/        # 周期精确 RV32IMA 硬件基准（build_bench.py, 零 GCC）+ 板载 Linux 综合跑分工具（nx4_bench.c -> /usr/bin/nx4_bench）
 │   ├── board_bist/   # 实板硬件上电自检 BootROM（board_bist.hex）
@@ -40,7 +40,7 @@ digital/
 |---|---|---|
 | **特权级与 MMU** | **M/S/U 三态 + `medeleg`/`mideleg` + S-CSR + PLIC Context 1**；**Sv32 MMU**（双侧 1 项微 TLB + 8 项全相联主 TLB，支持 4 KB/4 MB 巨页 + D-Cache 脏行一致性硬件 PTW + `SFENCE.VMA` + 物理标签 VIPT I$/D$/L0D） | `tb_linux_soc` (`soc_test.hex`) 保持 **`85,497` 周期（0 Bare-mode IPC 退化）**；`tb_soc_priv_s` `3,351` 周期、`tb_soc_sv32` `33,980` 周期全通过 |
 | **OOC `rv32_soc` 资源** | **`10,007` LUT**（含 602 LUTRAM，**含 PS/2 + 8 位数码管 + 29-bit GPIO + 默认流水化 `DIV_RADIX4`**）/ **`5,882` FF（0 Latch）** / **`9.0` BRAM Tile** / **`4` DSP48E1**；独立 OOC：**`vga_dma`** `228 LUT / 246 FF / 2.0 BRAM`，**`cam_dma`** `135 LUT / 375 FF / 2.0 BRAM` | LUT **15.78%** / FF **4.64%** / BRAM **6.67%** / DSP **1.67%**；PS/2 FIFO 推断分布式 LUTRAM，整套桌面外设仅增 `+334 LUT` |
-| **全芯片完整 Linux 比特流 (`top_nexys4_ddr`)** | 含真实 `clk_wiz_0` + `mig_7series_0` (128 MB DDR2) + Sv32 MMU + **默认 `DIV_RADIX4`** + 8-bit Epoch BTB + `sifive,spi0` + VGA Read DMA + OV5640 双缓冲 Write DMA + **29-bit `gpio_mmio` + USB-HID PS/2 (`altr,ps2-1.0`) + 8 位数码管** + `bootrom_linux.hex` v2.2：**`14,101` LUT (22.24%) / `10,105` FF (7.97%, 0 Latch) / `17.5` BRAM (12.96%) / `4` DSP (1.67%) / `135/135` Fixed IOB** | **100 MHz 全路径收敛**：**`WNS = +0.000 ns` (`clk_100m` 100.00 MHz, `0 / 34,217` Setup 违例), `WHS = +0.020 ns` (`0 / 34,216` Hold 违例), `async_default` +0.106 ns, `ui_clk` +4.106 ns, `clk_25m` +30.075 ns, `cam_pclk` +13.661 ns, `0 DRC Errors`**, 已签核 `.bit` (1.79 MiB) + QSPI `SPIx4` `.bin` |
+| **全芯片完整 Linux 比特流 (`top_nexys4_ddr`)** | 含真实 `clk_wiz_0` + `mig_7series_0` (128 MB DDR2) + Sv32 MMU + **默认 `DIV_RADIX4`** + 8-bit Epoch BTB + `sifive,spi0` + VGA Read DMA + OV5640 双缓冲 Write DMA + **29-bit `gpio_mmio` + USB-HID PS/2 (`altr,ps2-1.0`) + 8 位数码管** + `bootrom_linux.hex` v2.2 + **5 项 Linux 引导流水线/CSR/LSU 精确性加固**：**`13,426` LUT (21.18%) / `10,127` FF (7.99%, 0 Latch) / `17.5` BRAM (12.96%) / `4` DSP (1.67%) / `135/135` Fixed IOB** | **100 MHz 全路径收敛**：**`WNS = +0.005 ns` (`clk_100m` 100.05 MHz, `0 / 34,341` Setup 违例), `WHS = +0.035 ns` (`0 / 34,340` Hold 违例), `WPWS = +0.264 ns` (`0 / 11,788`), `0 DRC Errors`**, 已签核压缩 `.bit` (1.43 MiB) + QSPI `SPIx4` `.bin` |
 | **RTL 周期精确硬件基准 (`sw/bench/`)** | 真实 `rv32_soc` (`tb_linux_soc`, `ram_lat=4`, 100 MHz, 4/4 黄金校验和自证)：**`SHELLSORT_64` `0.846 IPC` (84.6 MIPS)**、**`CRC32_MEMCPY` `0.797 IPC` (79.7 MIPS)**、**`MATMUL_12x12` `0.654 IPC` (65.4 MIPS)**、**`DIV_REM_128`** 流水化 `DIV_RADIX4` **`1.55×` 提速** (`20,149 -> 12,981` 周期，`-35.6%`) | 非除法综合 **`0.736 IPC` (`73.6 MIPS @ 100 MHz`)**；另附 `/usr/bin/nx4_bench` 实测板载 DDR2 / 32 GB SD / `/dev/fb0` FPS；见 [sw/bench/README.md](sw/bench/README.md) |
 | **Linux 独立桌面、存储、显存与摄像头栈** | 16 KB `bootrom_linux.hex` v2.2 + Sv32/nommu DTS（`/dev/mmcblk0` + `/dev/fb0` + **`altr,ps2-1.0`/`atkbd`/`/dev/tty1` 独立 VGA+USB 键盘主机** + 29-bit `/dev/gpiochip0`）+ **`ov5640_demo`** + **`nx4_bench`** + Verilator 交互平台 | `tb_bootrom_linux` 端到端引导与 `tb_periph_stage2` **10 项外设**（含 PS/2 双向收发/奇校验/IRQ/NACK + 8 位数码管 + 29 路 GPIO + 四时钟域 OV5640→DDR2→VGA 实时预览）全通过；见 [sw/linux/README.md](sw/linux/README.md) |
 
@@ -65,7 +65,7 @@ digital/
 
 ## 快速验证与构建
 
-1. **严格纯 Verilog 全量仿真回归 & 硬件基准跑分**（**30/30**：`default(radix-2)` 15/15 + `DIV_RADIX4` 15/15，不传 `-sv`/`--sv`）：
+1. **严格纯 Verilog 全量仿真回归 & 硬件基准跑分**（**32/32**：`default(radix-2)` 16/16 + `DIV_RADIX4` 16/16，不传 `-sv`/`--sv`）：
 
 ```powershell
 python tools/verify.py

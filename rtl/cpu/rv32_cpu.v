@@ -537,6 +537,7 @@ module rv32_cpu #(
   muldiv #(.XLEN(XLEN)) u_muldiv (
     .clk    (clk),
     .rst    (rst),
+    .cancel (any_bus_fault),
     .op     (md_op_eff),
     .a      (md_a_r),
     .b      (md_b_r),
@@ -648,7 +649,7 @@ module rv32_cpu #(
   wire satp_priv_ok    = (priv_o == `PRIV_M) || ((priv_o == `PRIV_S) && !mstatus_tvm);
   assign satp_we_taken = su_en && is_csr && csr_wr_req && satp_addr_hit && satp_priv_ok &&
                          !lsu_stall && !any_bus_fault && !redir_kill;
-  assign satp_flush    = su_en && is_csr && csr_wr_req && satp_addr_hit;
+  assign satp_flush    = su_en && is_csr && csr_wr_req && satp_addr_hit && satp_priv_ok;
 
   // WFI: 停顿至任一使能中断挂起 (无视 mstatus.MIE/SIE)，唤醒后顺序退休使下条 PC+4 接管中断
   assign is_wfi    = is_wfi_op && !wfi_illegal && !redir_kill && !any_bus_fault;
@@ -710,19 +711,23 @@ module rv32_cpu #(
                       !((id_ex_ctrl[`CTRL_PC_SEL] == `PC_BR) && ex_bj_mis) &&
                       id_ex_valid && !redir_kill;
 
-  assign trap_req   = wb_fault || mem_fault || ex_pend_trap_r || exc_req || irq_take;
-  assign trap_cause = wb_fault       ? {1'b0, wb_fault_cause}
-                    : mem_fault      ? {1'b0, mem_fault_cause}
-                    : ex_pend_trap_r ? {1'b0, ex_pend_cause_r}
-                    : exc_req        ? {1'b0, exc_cause}
-                    :                  irq_cause;
-  wire [31:0] trap_pc_sel = wb_fault       ? mem_wb_pc
-                          : mem_fault      ? ex_mem_pc
-                          : ex_pend_trap_r ? ex_pend_pc_r
-                          :                  id_ex_pc;
+  // 精确异常保序: 若 WB 段仍有更老访存在途 (dbus_stall=1)，必须等其返回 (退休或优先报 wb_fault)
+  // 后才触发年轻指令的 ex_pend_trap_r，杜绝特权级提前切换篡改 PTW walk_priv 或双重陷阱覆盖 sepc/scause!
+  wire ex_pend_trap_fire = ex_pend_trap_r && !dbus_stall;
+
+  assign trap_req   = wb_fault || mem_fault || ex_pend_trap_fire || exc_req || irq_take;
+  assign trap_cause = wb_fault          ? {1'b0, wb_fault_cause}
+                    : mem_fault         ? {1'b0, mem_fault_cause}
+                    : ex_pend_trap_fire ? {1'b0, ex_pend_cause_r}
+                    : exc_req           ? {1'b0, exc_cause}
+                    :                     irq_cause;
+  wire [31:0] trap_pc_sel = wb_fault          ? mem_wb_pc
+                          : mem_fault         ? ex_mem_pc
+                          : ex_pend_trap_fire ? ex_pend_pc_r
+                          :                     id_ex_pc;
   assign trap_tval  = wb_fault                       ? mem_wb_alu_out
                     : mem_fault                      ? mem_fault_tval
-                    : ex_pend_trap_r                 ? ex_pend_tval_r
+                    : ex_pend_trap_fire              ? ex_pend_tval_r
                     : (id_ex_if_pf || id_ex_if_fault)? id_ex_pc
                     :                                  32'd0;
 
@@ -741,11 +746,11 @@ module rv32_cpu #(
                   : id_ex_if_fault                             ? csr_medeleg[1]
                   : (id_ex_ctrl[`CTRL_SYS_OP] == `SYS_ECALL)   ? deleg_ecall
                   :                                              csr_medeleg[3];
-  wire trap_exc_deleg = wb_fault       ? deleg_wb
-                      : mem_fault      ? deleg_mem
-                      : ex_pend_trap_r ? deleg_pend
-                      :                  deleg_exc;
-  wire trap_is_irq    = !(wb_fault || mem_fault || ex_pend_trap_r || exc_req);
+  wire trap_exc_deleg = wb_fault          ? deleg_wb
+                      : mem_fault         ? deleg_mem
+                      : ex_pend_trap_fire ? deleg_pend
+                      :                     deleg_exc;
+  wire trap_is_irq    = !(wb_fault || mem_fault || ex_pend_trap_fire || exc_req);
 
   csr_file #(
     .ENABLE_SU   (ENABLE_SU),
@@ -759,6 +764,8 @@ module rv32_cpu #(
     .rdata          (csr_rdata),
     .csr_illegal    (csr_illegal),
     .we             (csr_we),
+    .csr_cmd        (id_ex_ctrl[`CTRL_CSR_CMD]),
+    .csr_src_seip   (csr_src[9]),
     .waddr          (ex_csr_addr),
     .wdata          (csr_wdata),
     .trap_req       (trap_req),
@@ -803,7 +810,7 @@ module rv32_cpu #(
   assign br_redir     = redirect;
   assign br_redir_eff = br_redir && !trap_redir && !redir_kill && !any_bus_fault;
   wire   ill_defer_cond   = ex_illegal && !id_ex_if_fault && !id_ex_if_pf;
-  wire   ex_pend_trap_eff = (ill_defer_cond || insn_misalign || amo_misalign) &&
+  wire   ex_pend_trap_eff = id_ex_valid && (ill_defer_cond || insn_misalign || amo_misalign) &&
                             !hold_mem && !trap_redir && !redir_kill && !any_bus_fault;
   wire [3:0] ex_pend_cause_in = ill_defer_cond                         ? `CAUSE_ILLEGAL
                               : insn_misalign                          ? `CAUSE_INSN_MISALIGN
@@ -839,13 +846,15 @@ module rv32_cpu #(
     else begin
       br_redir_r      <= br_redir_eff;
 `ifndef SYNTHESIS
-      br_redir_r2     <= br_redir_r;
+      br_redir_r2     <= br_redir_r && !hold_mem;
 `endif
       br_tgt_r        <= actual_target;
-      ex_pend_trap_r  <= ex_pend_trap_eff;
-      ex_pend_cause_r <= ex_pend_cause_in;
-      ex_pend_pc_r    <= id_ex_pc;
-      ex_pend_tval_r  <= ex_pend_tval_in;
+      if (!(ex_pend_trap_r && dbus_stall)) begin
+        ex_pend_trap_r  <= ex_pend_trap_eff;
+        ex_pend_cause_r <= ex_pend_cause_in;
+        ex_pend_pc_r    <= id_ex_pc;
+        ex_pend_tval_r  <= ex_pend_tval_in;
+      end
     end
   end
 
@@ -855,7 +864,7 @@ module rv32_cpu #(
   assign any_redir   = redir_flush || trap_redir;
   assign id_ex_flush = trap_redir || br_redir_r;
 
-  assign pc_flush    = trap_redir || br_redir_r;
+  assign pc_flush    = trap_redir || (br_redir_r && !ex_pend_trap_r);
   assign pc_flush_pc = trap_enter                                      ? trap_vector
                      : mret_taken                                      ? mret_pc
                      : sret_taken                                      ? sret_pc
@@ -927,11 +936,15 @@ module rv32_cpu #(
                            (((id_ex_ctrl[`CTRL_MEM_SIZE] == `MEM_HALF) && (ex_mem_lo2 == 2'd3)) ||
                             ((id_ex_ctrl[`CTRL_MEM_SIZE] == `MEM_WORD) && (ex_mem_lo2 != 2'd0)));
 
+  // 关键修复: 仅在 trap_enter 时冲刷 EX/MEM，严禁再用 br_redir_r 冲刷！
+  // 当更老 sw/lw 缺失触发 dbus_stall (hold_mem=1) 且紧随其后的失误预测 jal/jalr 正驻留
+  // EX/MEM 等待写回 ra 时，br_redir_r 若冲刷 EX/MEM 会直接抹杀 ra 写回导致函数 ret 跑飞；
+  // 而错路指令 X0 在 !hold_mem 时已由 ex_mem_squash (含 redir_kill) 精确清零为 CTRL_NOP。
   ex_mem_reg u_ex_mem (
     .clk            (clk),
     .rst            (rst),
     .stall          (hold_mem),
-    .flush          (trap_enter || br_redir_r),
+    .flush          (trap_enter),
     .valid_in       (!ex_mem_squash),
     .pc_in          (id_ex_pc),
     .ctrl_in        (ex_mem_squash ? `CTRL_NOP : id_ex_ctrl),
@@ -971,6 +984,7 @@ module rv32_cpu #(
     .req_addr        (ex_mem_alu_out),
     .req_wdata       (ex_mem_store_data),
     .req_cancel      (any_bus_fault),
+    .ex_hold         (md_busy),
     .req_needs_split (ex_mem_needs_split),
     .dmem_addr       (dbus_addr),
     .dmem_wdata      (dbus_wdata),
@@ -1125,7 +1139,7 @@ module rv32_cpu #(
       $display("ERROR: C-14 predicted target not word-aligned: %h", id_ex_pred_target);
       $finish;
     end
-    if (!rst && trap_enter && !any_bus_fault && !ex_pend_trap_r && !id_ex_valid) begin
+    if (!rst && trap_enter && !any_bus_fault && !ex_pend_trap_fire && !id_ex_valid) begin
       $display("ERROR: trap_enter on invalid EX instruction (R-01): pc=0x%08x cause=0x%02x",
                id_ex_pc, trap_cause);
       $finish;
