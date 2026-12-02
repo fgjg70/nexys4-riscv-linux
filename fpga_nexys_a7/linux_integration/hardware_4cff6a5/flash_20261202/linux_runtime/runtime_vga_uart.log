@@ -1,0 +1,46 @@
+
+~ # echo NX4_RUNTIME_BEGIN; uname -r; ps; echo NX4_VGA_CTRL; devmem 0x10002000 3
+2; echo NX4_VGA_BASE; devmem 0x10002008 32; devmem 0x10002004 32 3; echo NX4_VGA
+_SAMPLES; for nx4_sample in 1 2 3 4 5; do sleep 1; devmem 0x10002004 32; done; e
+cho NX4_VGA_SAMPLES_END; cat /tmp/rvui_upstream.log; cat /proc/uptime; echo NX4_
+RUNTIME_END
+NX4_RUNTIME_BEGIN
+6.19.5
+PID   USER     COMMAND
+    1 root     /bin/sh
+    2 root     [kthreadd]
+    3 root     [pool_workqueue_]
+    4 root     [kworker/R-slub_]
+    5 root     [kworker/0:0-eve]
+    6 root     [kworker/0:0H]
+    7 root     [kworker/u4:0-ev]
+    8 root     [kworker/R-mm_pe]
+    9 root     [ksoftirqd/0]
+   10 root     [kworker/0:1-eve]
+   11 root     [kdevtmpfs]
+   12 root     [kworker/R-inet_]
+   13 root     [oom_reaper]
+   14 root     [kworker/R-write]
+   15 root     [kcompactd0]
+   16 root     [kworker/R-kbloc]
+   17 root     [kswapd0]
+   18 root     [kworker/u4:1-ev]
+   19 root     [khvcd]
+   20 root     [kworker/u4:2-ev]
+   37 root     /tmp/rvui_upstream.elf
+   39 root     sh -i
+   42 root     ps
+NX4_VGA_CTRL
+0x00000003
+NX4_VGA_BASE
+0x87F00000
+NX4_VGA_SAMPLES
+0x831B0001
+0x83920001
+0x84090001
+0x847E0001
+0x84F50001
+NX4_VGA_SAMPLES_END
+371.91 318.17
+NX4_RUNTIME_END
+~ # 

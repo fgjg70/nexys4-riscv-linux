@@ -1,0 +1,7 @@
+{
+  "action": "backup",
+  "bitstream_sha256": "0155edc08ad7739c47b5e0569d29bf4dc7ed931d798992d45dd16c990bbfb642",
+  "release": "C:\\Users\\chenq\\Desktop\\RISCV\\FPGA-main\\fpga_nexys_a7\\build\\upstream_4cff6a5_vgapipeline_80mhz",
+  "flash_backup_bytes": 16777216,
+  "flash_backup_sha256": "4cc818943499aa5e8610edd1c9f8ecbea563dc6fd6637ca4cbf80777f8139c4d"
+}

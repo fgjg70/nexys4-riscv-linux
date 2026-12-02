@@ -316,3 +316,9 @@ python .\linux_integration\verify_running_linux.py --output-dir .\linux_integrat
 `hardware_4cff6a5/vgapipeline_sbi151/runtime_vga_summary.json` 的运行检查通过：Linux 6.19.5、终端和交互 shell 存活，VGA 控制值 `3`、显存基址 `0x87f00000`；清除状态后五次间隔采样均无新欠载，帧计数持续增加。
 采样值为 `CD4F0001`、`CDC60001`、`CE3C0001`、`CEB30001`、`CF2A0001`；相较修正前的低位 `3`，当前低位 `1` 只有帧到达标志，欠载位为零。
 `validate_bootfix.ps1 -DeployTerminal` 现会对显示修正版自动追加这项运行检查，实际画面稳定性及键盘仍需用户观察确认。
+
+### 2026-12-02：Flash 固化
+
+同一位流已备份后写入 Flash，Vivado 编程和校验成功，完整回读中配置镜像逐字节一致；配置区域之后的数据保持原样。
+已从 Flash 重载并观察到 Linux BootROM，详情和恢复步骤见 [Flash 固化与恢复说明](Flash固化与恢复说明.md)。
+Linux Image 和 SD 卡未改动；当前 SD 启动格式与新 BootROM 不匹配，Linux 仍需串口加载到 DDR。

@@ -9,3 +9,5 @@ The board-validated 80 MHz bitstream, flash image, routed checkpoint, exact sour
 The original integration wrappers preserve the workstation layout with a separate `nexys4-riscv-linux/` checkout beside the scripts. Their fixed revision guards intentionally reject newer source versions. For current root RTL builds use the root README; for the board-validated archive use the release rebuild entry point.
 
 Merged-source verification results are recorded in `docs/SYNC_2026-12-02.md`.
+
+The archived 80 MHz configuration was subsequently persisted to Flash. Full readback matches the published SPIx4 image, the Flash tail is unchanged, and a reload from Flash reached the Linux BootROM. The SD card and original Linux image remain unchanged; Linux is loaded into DDR over UART. See `Flash固化与恢复说明.md` for the backup, verification and recovery procedure. This does not extend the archived hardware results to the merged root CPU.

@@ -1,0 +1,11 @@
+{
+  "action": "program",
+  "bitstream_sha256": "0155edc08ad7739c47b5e0569d29bf4dc7ed931d798992d45dd16c990bbfb642",
+  "release": "C:\\Users\\chenq\\Desktop\\RISCV\\FPGA-main\\fpga_nexys_a7\\build\\upstream_4cff6a5_vgapipeline_80mhz",
+  "flash_readback_bytes": 16777216,
+  "flash_readback_sha256": "235bc843d5e8867b16889f9033a74ff6ab4a841901d5acc3e350d55ae7160f6f",
+  "programmed_image_bytes": 1581936,
+  "published_image_matches_readback": true,
+  "unchanged_after_config_sector": true,
+  "untouched_flash_offset": "0x190000"
+}

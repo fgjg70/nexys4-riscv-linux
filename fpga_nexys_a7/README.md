@@ -5,7 +5,8 @@
 该版本包含焚膏继晷的 `ac77f6c` 写回修复，以及已提交的无效指令分支跳转修复。
 另已定位并修正访存停顿期间误冲刷函数调用、丢失返回地址的问题。
 当前显示修正版从本目录执行 `python .\linux_integration\build_vga_pipeline.py` 构建；脚本先检查已通过的 CPU/外设及完整分辨率显示测试记录，再生成和签核配置。
-修正后 30/30 仿真通过。2026-12-02，实际 80 MHz 版本已用官方 OpenSBI 1.5.1 启动原 Linux 6.19.5，串口 shell 验收通过，原镜像、SD 和 Flash 未改动。
+修正后 30/30 仿真通过。2026-12-02，实际 80 MHz 版本已用官方 OpenSBI 1.5.1 启动原 Linux 6.19.5，串口 shell 验收通过，原 Linux 镜像和 SD 未改动。
+同日已备份完整 Flash，将该配置固化到 Flash，并通过写后回读和 Flash 重载验证；Linux 仍需串口加载到 DDR，详情见 [Flash 固化与恢复说明](linux_integration/Flash固化与恢复说明.md)。
 兼容屏幕终端与键盘已在实板运行，用户确认 Backspace 正常。VGA 显存 DMA 欠载导致的横线与错位已修正，新配置重新启动原 Linux 和终端后，连续五次实板采样无新欠载；实际画面稳定性待用户确认。
 显示修正已通过完整 640×480 三帧逐像素测试（DDR 等待 40/64 拍）及 30/30 回归，构建入口为 `linux_integration/build_vga_pipeline.py`，发布目录为 `build/upstream_4cff6a5_vgapipeline_80mhz`。
 源码、备份位置及完整烧录步骤见 [CPU 切回与烧录验证说明](linux_integration/CPU切回与烧录验证说明.md)。

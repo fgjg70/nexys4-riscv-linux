@@ -1,0 +1,19 @@
+{
+  "kernel": "C:\\Users\\chenq\\Desktop\\RISCV\\FPGA-main\\fpga_nexys_a7\\linux_integration\\sv32_linux_75\\linux-6.19.5.Image",
+  "kernel_sha256": "d5800f5b95c766c811f6bf6f2e5888c79bb92b8cae9f4bdbf9d2feb61c0c18a2",
+  "kernel_bytes": 16035120,
+  "kernel_modified": false,
+  "firmware": "C:\\Users\\chenq\\Desktop\\RISCV\\FPGA-main\\fpga_nexys_a7\\linux_integration\\opensbi-v1.5.1-verified\\build\\platform\\generic\\firmware\\fw_jump.bin",
+  "firmware_sha256": "7999eced15edb2a940d37687c0a74581df311e527ea7da8084c413a9ea2091e5",
+  "dtb": "C:\\Users\\chenq\\Desktop\\RISCV\\FPGA-main\\fpga_nexys_a7\\linux_integration\\hardware_4cff6a5\\flash_20261202\\linux_runtime\\linux619_80mhz.dtb",
+  "kernel_address": "0x80400000",
+  "dtb_address": "0x82200000",
+  "diagnostic_firmware": false,
+  "kernel_ram_fault_probe": false,
+  "sbi_register_probe": null,
+  "cpu_clock_hz": 80000000,
+  "bootrom_uart_baud": 92593,
+  "fast_uart_baud": 500000,
+  "flash_written": false,
+  "sd_written": false
+}

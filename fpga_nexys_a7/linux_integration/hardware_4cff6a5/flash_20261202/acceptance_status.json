@@ -1,0 +1,26 @@
+{
+  "flash_written": true,
+  "config_image_matches": true,
+  "backup_sha256": "4cc818943499aa5e8610edd1c9f8ecbea563dc6fd6637ca4cbf80777f8139c4d",
+  "readback_sha256": "235bc843d5e8867b16889f9033a74ff6ab4a841901d5acc3e350d55ae7160f6f",
+  "untouched_flash_offset": "0x190000",
+  "untouched_flash_matches_backup": true,
+  "flash_reload_bootrom_verified": true,
+  "cold_power_cycle_confirmed": false,
+  "linux_image_rebuilt": false,
+  "sd_written": false,
+  "linux_runtime_restore": "completed",
+  "automatic_checks_passed": true,
+  "linux619_shell_confirmed": true,
+  "terminal_running": true,
+  "vga_runtime_passed": true,
+  "vga_status_samples": [
+    "0x831b0001",
+    "0x83920001",
+    "0x84090001",
+    "0x847e0001",
+    "0x84f50001"
+  ],
+  "physical_display_confirmation_pending": true,
+  "verified_at_utc": "2026-12-02T12:56:57.289432+00:00"
+}
