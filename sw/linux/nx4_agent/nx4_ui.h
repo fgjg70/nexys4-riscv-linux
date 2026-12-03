@@ -167,33 +167,103 @@ static void ui_box_bottom(const char *border_col, int inner_w) {
     fputs(U_BR C_RESET "\n", stdout);
 }
 
-/* ---- Signature Claude Code Welcome Card ---- */
+/* ---- Pixel-Art Coral Octopus Mascot ("Nexo" / 小芯章, 12x8 square sub-pixels) ---- */
+static const char *const NEXO_SPRITE[8] = {
+    "...HHHBBB..K",
+    "..HHBBBBBB..",
+    ".HBEBBBBEBB.",
+    "BBBEBBBBEBBB",
+    ".BCBBBBBBCB.",
+    "..SBBBBBBS..",
+    ".B..B..B..B.",
+    "B...B..B...B",
+};
+
+static const char *nexo_fg_color(char ch) {
+    switch (ch) {
+        case 'B': return "\033[38;2;226;118;84m";  /* Warm coral body (#E27654) */
+        case 'H': return "\033[38;2;248;164;122m"; /* Plush highlight (#F8A47A) */
+        case 'S': return "\033[38;2;182;82;54m";   /* Soft underside shadow (#B65236) */
+        case 'E': return "\033[38;2;16;22;36m";    /* Crisp dark pixel eyes */
+        case 'C': return "\033[38;2;255;148;162m"; /* Kawaii rosy cheeks (#FF94A2) */
+        case 'K': return "\033[38;2;251;191;36m";  /* Floating gold sparkle (#FBBF24) */
+        default:  return "\033[38;2;20;28;43m";    /* Card background (#141C2B) */
+    }
+}
+
+static const char *nexo_bg_color(char ch) {
+    switch (ch) {
+        case 'B': return "\033[48;2;226;118;84m";
+        case 'H': return "\033[48;2;248;164;122m";
+        case 'S': return "\033[48;2;182;82;54m";
+        case 'E': return "\033[48;2;16;22;36m";
+        case 'C': return "\033[48;2;255;148;162m";
+        case 'K': return "\033[48;2;251;191;36m";
+        default:  return C_CARD_BG;
+    }
+}
+
+static void ui_format_nexo_row(int pair_row, char *out, size_t out_sz) {
+    const char *top = NEXO_SPRITE[pair_row * 2];
+    const char *bot = NEXO_SPRITE[pair_row * 2 + 1];
+    size_t pos = 0;
+    for (int i = 0; i < 12; i++) {
+        char t = top[i], b = bot[i];
+        int n = 0;
+        if (t == '.' && b == '.') {
+            n = snprintf(out + pos, out_sz - pos, C_CARD_BG " ");
+        } else if (t == b) {
+            n = snprintf(out + pos, out_sz - pos, "%s" C_CARD_BG "\xE2\x96\x88", nexo_fg_color(t));
+        } else if (b == '.') {
+            n = snprintf(out + pos, out_sz - pos, "%s" C_CARD_BG "\xE2\x96\x80", nexo_fg_color(t));
+        } else if (t == '.') {
+            n = snprintf(out + pos, out_sz - pos, "%s" C_CARD_BG "\xE2\x96\x84", nexo_fg_color(b));
+        } else {
+            n = snprintf(out + pos, out_sz - pos, "%s%s\xE2\x96\x80", nexo_fg_color(t), nexo_bg_color(b));
+        }
+        if (n > 0 && pos + (size_t)n < out_sz) pos += (size_t)n;
+    }
+    snprintf(out + pos, out_sz - pos, C_RESET C_CARD_BG);
+}
+
+/* ---- Signature Claude Code Welcome Card with Pixel Octopus Mascot ---- */
 static void ui_draw_banner(const char *model, const char *bridge_label,
                            int thinking_on, int hw_live) {
-    char line1[512];
-    char line2[512];
+    char sprite[4][768];
+    char line[1024];
     const int W = 92;
 
+    for (int r = 0; r < 4; r++) ui_format_nexo_row(r, sprite[r], sizeof(sprite[r]));
+
     fputs("\n", stdout);
-    ui_box_top(C_CORAL, NULL, W);
+    ui_box_top(C_CORAL, C_CORAL_B U_SPARK " Nexys4 Code " C_MUTED U_MIDDOT " v1.0" C_RESET, W);
+    ui_box_line(C_CORAL, C_CARD_BG, "", W);
 
-    snprintf(line1, sizeof(line1),
-             "  " C_CORAL_B U_SPARK " Nexys4 Code" C_RESET C_CARD_BG
-             "  " C_MUTED U_MIDDOT "  " C_WHITE_B "RV32IMA-Sv32 100MHz Linux AI Agent" C_RESET C_CARD_BG
-             "        " C_VIOLET "%s" C_RESET C_CARD_BG " ",
-             model);
-    ui_box_line(C_CORAL, C_CARD_BG, line1, W);
+    snprintf(line, sizeof(line),
+             "    %s    " C_WHITE_B "Nexys4 Code" C_MUTED "  " U_MIDDOT "  "
+             C_TEXT "RV32IMA-Sv32 100MHz Linux AI Agent" C_RESET C_CARD_BG,
+             sprite[0]);
+    ui_box_line(C_CORAL, C_CARD_BG, line, W);
 
-    snprintf(line2, sizeof(line2),
-             "    " C_MUTED "Tools: " C_GREEN "5 ready" C_MUTED " " U_MIDDOT
-             " Thinking: %s" C_MUTED " " U_MIDDOT
-             " HW: %s" C_MUTED " " U_MIDDOT
-             " Bridge: " C_CYAN "%.24s" C_RESET C_CARD_BG,
-             thinking_on ? C_AMBER "ON " : C_MUTED "OFF",
-             hw_live ? C_GREEN "Nexys4 MMIO" : C_AMBER "Host Sim",
-             bridge_label);
-    ui_box_line(C_CORAL, C_CARD_BG, line2, W);
+    snprintf(line, sizeof(line),
+             "    %s    " C_MUTED "Model: " C_VIOLET "%s" C_MUTED " (DeepSeek-V4.1-Flash)  "
+             U_MIDDOT "  Thinking: %s" C_RESET C_CARD_BG,
+             sprite[1], model, thinking_on ? (C_AMBER_B "ON ") : (C_MUTED "OFF"));
+    ui_box_line(C_CORAL, C_CARD_BG, line, W);
 
+    snprintf(line, sizeof(line),
+             "    %s    " C_MUTED "Tools: " C_GREEN "5 ready" C_MUTED " (LED " U_MIDDOT
+             " 7-Seg " U_MIDDOT " Switch " U_MIDDOT " Bash " U_MIDDOT " Write)" C_RESET C_CARD_BG,
+             sprite[2]);
+    ui_box_line(C_CORAL, C_CARD_BG, line, W);
+
+    snprintf(line, sizeof(line),
+             "    %s    " C_MUTED "HW: %s" C_MUTED "  " U_MIDDOT "  Bridge: "
+             C_CYAN "%.24s" C_RESET C_CARD_BG,
+             sprite[3], hw_live ? (C_GREEN "Nexys4 MMIO") : (C_AMBER "Host Sim"), bridge_label);
+    ui_box_line(C_CORAL, C_CARD_BG, line, W);
+
+    ui_box_line(C_CORAL, C_CARD_BG, "", W);
     ui_box_bottom(C_CORAL, W);
     printf("  " C_MUTED "输入自然语言或 " C_CYAN "/help" C_MUTED " 查看命令 " U_MIDDOT
            " " C_CYAN "/think" C_MUTED " 开关思考链 " U_MIDDOT

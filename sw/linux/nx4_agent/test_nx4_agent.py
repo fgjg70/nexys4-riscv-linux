@@ -203,7 +203,11 @@ def main() -> int:
                 # Scene A: Full DeepSeek-V4.1-Flash turn (Prompt + Thinking + 3 Tools + Markdown Code Card)
                 capture_scene("点亮开发板低8颗LED，数码管显示20261203并检查内存\n/exit\n", args.screenshot)
 
-                # Scene B: Welcome Banner + Live /hw Dashboard + Guardrail Confirm Modal (fits 1 full screen)
+                # Scene B: Clean Full Welcome Banner (Pixel Octopus "Nexo") + /hw + /help
+                welcome_png = args.screenshot.with_name(args.screenshot.stem + "_welcome.png")
+                capture_scene("/hw\n/help\n/exit\n", welcome_png)
+
+                # Scene C: Guardrail Confirm Modal
                 banner_png = args.screenshot.with_name(args.screenshot.stem + "_banner_hw.png")
                 capture_scene("/hw\n删除 /tmp/demo.tmp\nn\n/exit\n", banner_png, ["--no-think"])
         finally:

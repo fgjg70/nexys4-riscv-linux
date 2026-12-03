@@ -111,12 +111,13 @@ int main(int argc, char **argv) {
     assert(screen[0][0].fg == palette[10] && screen[0][0].bg == palette[CLR_DEFAULT_BG]);
     assert(cur_fg_rgb == palette[CLR_DEFAULT_FG] && cur_bold == 0);
 
-    /* TrueColor warm terracotta (#D97757) + 1-col rounded box glyph ╭─╮ */
-    puts_terminal("\033[38;2;217;119;87m\xE2\x95\xAD\xE2\x94\x80\xE2\x95\xAE\033[0m");
+    /* TrueColor warm terracotta (#D97757) + 1-col rounded box glyph ╭─╮ + block art ▀▄█ */
+    puts_terminal("\033[38;2;217;119;87m\xE2\x95\xAD\xE2\x94\x80\xE2\x95\xAE\xE2\x96\x80\xE2\x96\x84\xE2\x96\x88\033[0m");
     assert(screen[0][2].ch == 0x256D && screen[0][2].kind == CELL_HALF);
     assert(screen[0][2].fg == RGB565(217, 119, 87));
     assert(screen[0][3].ch == 0x2500 && screen[0][4].ch == 0x256E);
-    assert(col == 5);
+    assert(screen[0][5].ch == 0x2580 && screen[0][6].ch == 0x2584 && screen[0][7].ch == 0x2588);
+    assert(col == 8);
 
     puts_terminal("\033[2J\033[1;1H");
     for (int i = 0; i < ROWS + 3; i++) {
