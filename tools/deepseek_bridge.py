@@ -28,11 +28,24 @@ import time
 import urllib.error
 import urllib.request
 
-SYSTEM_PROMPT = (
+from pathlib import Path
+
+DEFAULT_PROMPT_FILE = Path(__file__).resolve().parents[1] / "sw" / "linux" / "nx4_agent" / "SYSTEM_PROMPT.md"
+
+FALLBACK_SYSTEM_PROMPT = (
     "你是运行在 Nexys 4 DDR FPGA 自研 100 MHz RV32IMA-Sv32 Linux 主机上的 AI 助手 (Nexys4 Code)。"
     "请使用简洁、结构化的中文回复（支持 Markdown 粗体、行内代码、代码块和短列表），"
     "在需要查看或控制开发板硬件与系统时主动调用可用工具，不要编造硬件状态。"
 )
+
+
+def load_system_prompt(path: Path | None) -> tuple[str, str]:
+    target = path if path else DEFAULT_PROMPT_FILE
+    if target.is_file():
+        text = target.read_text(encoding="utf-8").strip()
+        if text:
+            return text, str(target)
+    return FALLBACK_SYSTEM_PROMPT, "<built-in fallback>"
 
 TOOLS_SCHEMA = [
     {
@@ -140,7 +153,8 @@ def args_json_to_kv(name: str, args_json: str) -> str:
 
 
 class BridgeSession:
-    def __init__(self, send_fn, recv_fn, api_key: str, base_url: str, default_model: str, mock: bool):
+    def __init__(self, send_fn, recv_fn, api_key: str, base_url: str,
+                 default_model: str, mock: bool, system_prompt: str):
         self.send = send_fn
         self.recv = recv_fn
         self.api_key = api_key
@@ -148,7 +162,8 @@ class BridgeSession:
         self.model = default_model
         self.thinking = True
         self.mock = mock
-        self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        self.system_prompt = system_prompt
+        self.messages: list[dict] = [{"role": "system", "content": self.system_prompt}]
 
     def _run_mock_turn(self, user_text: str) -> None:
         t0 = time.monotonic()
@@ -351,7 +366,7 @@ class BridgeSession:
                 mode = "mock" if self.mock else "live"
                 self.send(f"PONG {self.model} ({mode})")
             elif line == "CLEAR":
-                self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+                self.messages = [{"role": "system", "content": self.system_prompt}]
             elif line.startswith("CONFIG "):
                 for tok in line[7:].split():
                     if tok.startswith("model="):
@@ -362,7 +377,7 @@ class BridgeSession:
                 self.handle_user_turn(proto_unescape(line[5:]))
 
 
-def handle_tcp_client(conn: socket.socket, args: argparse.Namespace) -> None:
+def handle_tcp_client(conn: socket.socket, args: argparse.Namespace, system_prompt: str) -> None:
     rfile = conn.makefile("r", encoding="utf-8", errors="replace", newline="\n")
     wfile = conn.makefile("w", encoding="utf-8", newline="\n")
 
@@ -381,6 +396,7 @@ def handle_tcp_client(conn: socket.socket, args: argparse.Namespace) -> None:
             base_url=args.base_url,
             default_model=args.model,
             mock=args.mock,
+            system_prompt=system_prompt,
         )
         sess.serve()
     finally:
@@ -399,19 +415,26 @@ def main() -> int:
     parser.add_argument("--model", default="deepseek-flash", help="Default: deepseek-flash (DeepSeek-V4.1-Flash)")
     parser.add_argument("--base-url", default=os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"))
     parser.add_argument("--api-key", default="")
+    parser.add_argument("--system-prompt", type=Path, default=None,
+                        help="Custom system prompt Markdown file (default: sw/linux/nx4_agent/SYSTEM_PROMPT.md)")
     parser.add_argument("--mock", action="store_true", help="Run deterministic offline DeepSeek-V4.1-Flash simulator")
     args = parser.parse_args()
 
+    system_prompt, prompt_src = load_system_prompt(args.system_prompt)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind((args.host, args.port))
     srv.listen(4)
     mode = "MOCK" if args.mock else f"LIVE ({args.base_url})"
-    print(f"[deepseek_bridge] Listening on tcp://{args.host}:{args.port} | model={args.model} | mode={mode}", flush=True)
+    print(
+        f"[deepseek_bridge] Listening on tcp://{args.host}:{args.port} | model={args.model} | "
+        f"mode={mode} | prompt={prompt_src} ({len(system_prompt)} chars)",
+        flush=True,
+    )
     try:
         while True:
             conn, _addr = srv.accept()
-            t = threading.Thread(target=handle_tcp_client, args=(conn, args), daemon=True)
+            t = threading.Thread(target=handle_tcp_client, args=(conn, args, system_prompt), daemon=True)
             t.start()
     except KeyboardInterrupt:
         pass

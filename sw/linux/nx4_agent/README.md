@@ -12,6 +12,7 @@
   - `hw_read()`：读 LED / 开关 `SW[7:0]` / 五向按键 `BTN[4:0]` / 数码管
   - `shell_exec(cmd)`：只读命令自动放行，修改/高危命令弹窗要求 `[y/N]` 确认
   - `file_write(path, content)`：弹窗确认后写文件（可配合板载 `cc` 编译运行）
+- **可自由定制的硬件感知系统提示词**：[SYSTEM_PROMPT.md](SYSTEM_PROMPT.md) 完整注入了本板 RV32IMA 100 MHz 硬件规格、MMIO 地址映射、`LED[15:0]` 位掩码换算、数码管规则、只读安全命令策略及 100×33 屏幕紧凑排版规范，`tools/deepseek_bridge.py` 启动时自动加载（支持 `--system-prompt` 指定自定义文件）。
 - **统一轻量行帧传输协议**：今天可通过 `tools/deepseek_bridge.py` 走本地 TCP/串口直连真实 `DeepSeek-V4.1-Flash`，后续接入 ESP32 串口协处理器时协议零改动无缝切无线！
 
 ## 快速体验（PC / Linux）
