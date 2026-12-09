@@ -206,7 +206,7 @@ static int esp_tcp_start_pump(esp_t *e) {
                     long w = rt_write(pfds[1], chunk + off, (size_t)(n - off));
                     if (w > 0) {
                         off += (int)w;
-                    } else if (w == -11) { /* EAGAIN: pipe full, retry shortly */
+                    } else if (w == -11 || w == -4) { /* EAGAIN or EINTR: retry safely */
                         if (rt_kill(parent_pid, 0) != 0) rt_exit_now(0);
                         rt_usleep(300);
                     } else {
@@ -607,6 +607,11 @@ static int esp_tcp_write(esp_t *e, const void *buf, size_t len) {
         }
         sent += chunk;
         e->tcp_tx_total += (uint32_t)chunk;
+        if (sent < len) {
+            /* Give ESP8266 AT 1.2.0.0 lwIP TCP stack brief breathing room between 1KB CIPSEND bursts */
+            rt_usleep(12000);
+            esp_pump_rx(e);
+        }
     }
     return (int)sent;
 }

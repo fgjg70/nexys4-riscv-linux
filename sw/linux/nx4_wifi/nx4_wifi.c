@@ -24,7 +24,7 @@
 static esp_t     g_esp;
 static nx4_tls_t g_tls;
 static char      g_req_buf[196608];   /* 192 KB HTTP+JSON request buffer */
-static char      g_line_buf[32768];   /* 32 KB SSE / protocol line buffer */
+static char      g_line_buf[65536];   /* 64 KB SSE / protocol line buffer (handles large web_search chunks) */
 static char      g_esc_buf[32768];    /* 32 KB protocol escape scratch */
 
 static char      g_api_key[128];
@@ -237,12 +237,61 @@ static void hist_drop_old_reasoning(void) {
     }
 }
 
-static msg_t *hist_push(int role) {
+/* Evict one complete oldest turn (from index 0 up to the next ROLE_USER),
+ * keeping assistant(tool_calls)<->tool pairs strictly intact and adjusting *turn_base_io.
+ * Returns number of evicted messages (0 if only the current turn remains). */
+static int hist_evict_oldest_turn(int *turn_base_io) {
+    int limit = (turn_base_io && *turn_base_io > 0 && *turn_base_io <= g_nmsgs) ? *turn_base_io : g_nmsgs;
+    if (limit <= 1) return 0;
+    int drop = 1;
+    while (drop < limit && g_msgs[drop].role != ROLE_USER) drop++;
+    if (drop >= limit && turn_base_io && *turn_base_io > 0) {
+        /* Evict the entire oldest pre-current turn cleanly */
+        drop = limit;
+    } else if (drop >= g_nmsgs) {
+        return 0;
+    }
+    memmove(&g_msgs[0], &g_msgs[drop], (size_t)(g_nmsgs - drop) * sizeof(msg_t));
+    g_nmsgs -= drop;
+    if (turn_base_io) {
+        *turn_base_io = (*turn_base_io >= drop) ? (*turn_base_io - drop) : 0;
+    }
+    return drop;
+}
+
+/* Estimate total serialized history bytes (excluding system prompt & tools) */
+static size_t hist_est_bytes(void) {
+    size_t total = 0;
+    for (int i = 0; i < g_nmsgs; i++) {
+        total += strlen(g_msgs[i].content) + strlen(g_msgs[i].reasoning) + 96u;
+        for (int t = 0; t < g_msgs[i].num_tcs; t++) {
+            total += strlen(g_msgs[i].tcs[t].args) + 128u;
+        }
+    }
+    return total;
+}
+
+/* Sliding-window auto-trim: automatically drop oldest turns when history grows past budget */
+static void hist_trim_to_budget(int *turn_base_io, size_t max_bytes, int max_msgs) {
+    while (g_nmsgs > max_msgs || hist_est_bytes() > max_bytes) {
+        if (hist_evict_oldest_turn(turn_base_io) <= 0) break;
+    }
+    /* Ensure index 0 is always ROLE_USER (never orphan assistant/tool) */
+    while (g_nmsgs > 0 && g_msgs[0].role != ROLE_USER) {
+        memmove(&g_msgs[0], &g_msgs[1], (size_t)(g_nmsgs - 1) * sizeof(msg_t));
+        g_nmsgs--;
+        if (turn_base_io && *turn_base_io > 0) (*turn_base_io)--;
+    }
+}
+
+static msg_t *hist_push(int role, int *turn_base_io) {
     if (g_nmsgs >= MAX_MSGS) {
-        /* Evict oldest 4 messages to keep recent context */
-        int drop = 4;
-        memmove(&g_msgs[0], &g_msgs[drop], (size_t)(g_nmsgs - drop) * sizeof(msg_t));
-        g_nmsgs -= drop;
+        if (hist_evict_oldest_turn(turn_base_io) <= 0) {
+            /* Single massive turn filled MAX_MSGS: drop oldest single slot safely */
+            memmove(&g_msgs[0], &g_msgs[1], (size_t)(g_nmsgs - 1) * sizeof(msg_t));
+            g_nmsgs--;
+            if (turn_base_io && *turn_base_io > 0) (*turn_base_io)--;
+        }
     }
     msg_t *m = &g_msgs[g_nmsgs++];
     memset(m, 0, sizeof(*m));
@@ -559,7 +608,7 @@ static size_t build_deepseek_body(char *dst, size_t cap) {
     sb_init(&sb, dst, cap);
     sb_puts(&sb, "{\"model\":");
     sb_put_json_str(&sb, g_model);
-    sb_puts(&sb, ",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"thinking\":{\"type\":\"");
+    sb_puts(&sb, ",\"max_tokens\":16384,\"stream\":true,\"stream_options\":{\"include_usage\":true},\"thinking\":{\"type\":\"");
     sb_puts(&sb, g_thinking ? "enabled" : "disabled");
     sb_puts(&sb, "\"},\"tools\":");
     sb_puts(&sb, k_tools_json);
@@ -608,7 +657,7 @@ static size_t build_deepseek_body(char *dst, size_t cap) {
 }
 
 /* ---- Single Streaming DeepSeek API Call over BearSSL + ESP-01 ---- */
-static char        g_cur_content[8192];
+static char        g_cur_content[16384];
 static char        g_cur_reason[8192];
 static tool_call_t g_cur_tcs[MAX_TOOL_CALLS];
 static int         g_cur_ntcs = 0;
@@ -661,7 +710,7 @@ static int call_deepseek_stream(int *prompt_tok, int *comp_tok, char *err_out, s
     hr.tls = &g_tls;
 
     /* Read HTTP status line & headers */
-    if (hr_raw_readline(&hr, g_line_buf, sizeof(g_line_buf), 30000) < 0) {
+    if (hr_raw_readline(&hr, g_line_buf, sizeof(g_line_buf), 60000) < 0) {
         nx4_tls_close(&g_tls);
         rt_snprintf(err_out, err_sz, "DeepSeek API 响应超时（无 HTTP 头）");
         return -3;
@@ -683,17 +732,21 @@ static int call_deepseek_stream(int *prompt_tok, int *comp_tok, char *err_out, s
         hr_body_readline(&hr, body_snip, sizeof(body_snip), 5000);
         nx4_tls_close(&g_tls);
         rt_snprintf(err_out, err_sz, "DeepSeek HTTP %d: %.160s", http_code, body_snip);
+        if (http_code == 400) return -5; /* May be context/history limit: caller auto-evicts oldest turns & retries */
         return -4;
     }
 
     /* Stream SSE lines */
     static char tmp_str[8192];
+    int got_done = 0;
+    int got_any_out = 0;
+    char finish_reason[32] = "";
     for (;;) {
-        int n = hr_body_readline(&hr, g_line_buf, sizeof(g_line_buf), 90000);
+        int n = hr_body_readline(&hr, g_line_buf, sizeof(g_line_buf), 120000);
         if (n < 0) break;
         if (strncmp(g_line_buf, "data:", 5) != 0) continue;
         const char *body = j_skip_ws(g_line_buf + 5);
-        if (strcmp(body, "[DONE]") == 0) break;
+        if (strcmp(body, "[DONE]") == 0) { got_done = 1; break; }
         if (*body != '{') continue;
 
         /* 1. usage */
@@ -705,11 +758,13 @@ static int call_deepseek_stream(int *prompt_tok, int *comp_tok, char *err_out, s
             if (ct) *comp_tok   = j_parse_int(ct, *comp_tok);
         }
 
-        /* 2. choices[0].delta */
+        /* 2. choices[0].delta & finish_reason */
         const char *choices = j_obj_get(body, "choices");
         if (!choices) continue;
         const char *c0 = j_arr_get(choices, 0);
         if (!c0) continue;
+        const char *fr = j_obj_get(c0, "finish_reason");
+        if (fr && *fr == '"') j_parse_str(fr, finish_reason, sizeof(finish_reason));
         const char *delta = j_obj_get(c0, "delta");
         if (!delta || *delta != '{') continue;
 
@@ -773,6 +828,7 @@ static int call_deepseek_stream(int *prompt_tok, int *comp_tok, char *err_out, s
         if (rsn && *rsn == '"') {
             j_parse_str(rsn, tmp_str, sizeof(tmp_str));
             if (tmp_str[0]) {
+                got_any_out = 1;
                 str_append_cap(g_cur_reason, sizeof(g_cur_reason), tmp_str);
                 if (g_thinking) bridge_send_tag("RSN", tmp_str);
             }
@@ -783,6 +839,7 @@ static int call_deepseek_stream(int *prompt_tok, int *comp_tok, char *err_out, s
         if (tok && *tok == '"') {
             j_parse_str(tok, tmp_str, sizeof(tmp_str));
             if (tmp_str[0]) {
+                got_any_out = 1;
                 str_append_cap(g_cur_content, sizeof(g_cur_content), tmp_str);
                 bridge_send_tag("TOK", tmp_str);
             }
@@ -820,7 +877,22 @@ static int call_deepseek_stream(int *prompt_tok, int *comp_tok, char *err_out, s
         }
     }
 
+    int tls_err = br_ssl_engine_last_error(&g_tls.sc.eng);
+    int ovf = g_esp.rx_overruns;
+    int closed = g_esp.tcp_closed;
     nx4_tls_close(&g_tls);
+
+    if (!got_done && finish_reason[0] == '\0') {
+        if (!got_any_out && g_cur_ntcs == 0) {
+            rt_snprintf(err_out, err_sz, "Wi-Fi 流提前断开 (err=%d, ovf=%d, closed=%d)", tls_err, ovf, closed);
+            return -6;
+        }
+        char note[160];
+        rt_snprintf(note, sizeof(note), "\n\n> [流式传输提前结束 (err=%d ovf=%d)，已保留当前内容，输入「继续」即可接续]", tls_err, ovf);
+        bridge_send_tag("TOK", note);
+    } else if (strcmp(finish_reason, "length") == 0) {
+        bridge_send_tag("TOK", "\n\n> [本轮已达单次最大输出长度，输入「继续」即可接续]");
+    }
     return 0;
 }
 
@@ -860,13 +932,17 @@ static void handle_user_turn(const char *user_text) {
     uint32_t t0 = rt_monotonic_ms();
     hist_drop_old_reasoning();
     int turn_base = g_nmsgs;
-    msg_t *um = hist_push(ROLE_USER);
+    /* Proactively trim oldest complete turns before adding new user prompt (smooth sliding window) */
+    hist_trim_to_budget(&turn_base, 24576u, 22);
+    turn_base = g_nmsgs;
+    msg_t *um = hist_push(ROLE_USER, &turn_base);
     rt_snprintf(um->content, sizeof(um->content), "%s", user_text);
 
     int total_in = 0, total_out = 0;
     int wire_seq = 0;
 
     for (int step = 0; step < 16; step++) {
+        hist_trim_to_budget(&turn_base, 28672u, 24);
         if (esp_acquire_lock_ex(&g_esp, 15000, 0) != 0) {
             g_nmsgs = turn_base;
             bridge_send_tag("ERR", "ESP-01 正忙，请稍后重试");
@@ -875,10 +951,23 @@ static void handle_user_turn(const char *user_text) {
         int ptok = 0, ctok = 0;
         char err_msg[256] = "";
         int rc = -1;
-        for (int attempt = 0; attempt < 2; attempt++) {
+        for (int attempt = 0; attempt < 3; attempt++) {
             rc = call_deepseek_stream(&ptok, &ctok, err_msg, sizeof(err_msg));
             if (rc == 0) break;
-            if (rc == -4) break; /* HTTP 4xx/5xx: don't blindly retry */
+            if (rc == -5) {
+                /* HTTP 400 (e.g. context/token limit or history mismatch): auto-evict oldest turn & retry! */
+                if (hist_evict_oldest_turn(&turn_base) > 0) {
+                    rt_usleep(300000);
+                    continue;
+                }
+                break;
+            }
+            if (rc == -4) break; /* HTTP 401/403/429/5xx: don't blindly spam */
+            if (rc == -2 && hist_evict_oldest_turn(&turn_base) > 0) {
+                /* Large request TX failed on ESP-01: evict older context to shrink payload & retry */
+                rt_usleep(400000);
+                continue;
+            }
             rt_usleep(500000);
         }
         esp_release_lock(&g_esp); /* Yield UART1 during tool execution so ping/curl/ifconfig work in Bash! */
@@ -890,7 +979,7 @@ static void handle_user_turn(const char *user_text) {
         total_in  += ptok;
         total_out += ctok;
 
-        msg_t *am = hist_push(ROLE_ASSISTANT);
+        msg_t *am = hist_push(ROLE_ASSISTANT, &turn_base);
         rt_snprintf(am->content, sizeof(am->content), "%s", g_cur_content);
         rt_snprintf(am->reasoning, sizeof(am->reasoning), "%s", g_cur_reason);
         am->num_tcs = g_cur_ntcs;
@@ -946,7 +1035,7 @@ static void handle_user_turn(const char *user_text) {
                 }
             }
 
-            msg_t *tm = hist_push(ROLE_TOOL);
+            msg_t *tm = hist_push(ROLE_TOOL, &turn_base);
             rt_snprintf(tm->tool_call_id, sizeof(tm->tool_call_id), "%s", am->tcs[t].id);
             rt_snprintf(tm->content, sizeof(tm->content), "%s", tres_out);
         }
