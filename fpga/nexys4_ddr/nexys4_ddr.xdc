@@ -72,6 +72,18 @@ set_property -dict { PACKAGE_PIN V11   IOSTANDARD LVCMOS33 } [get_ports { LED[15
 set_property -dict { PACKAGE_PIN C4    IOSTANDARD LVCMOS33 } [get_ports { UART_TXD_IN }];
 set_property -dict { PACKAGE_PIN D4    IOSTANDARD LVCMOS33 } [get_ports { UART_RXD_OUT }];
 
+## Pmod JD: ESP-01 / ESP8266EX 无线协处理器 (UART1 @ 0x1000_6000, Bank 35 3.3V)
+## 严格对齐 Digilent 官方 Master XDC 与实板杜邦线接法: TXD->JD1, CH_PD->JD2, RST->JD3, RXD->JD9
+## 注意: JD7/JD8 实连 ESP GPIO0/GPIO2，必须显式保留高阻上拉 (PULLUP TRUE)，否则 Vivado 未用脚默认下拉会锁死 ESP 启动！
+set_property -dict { PACKAGE_PIN H4    IOSTANDARD LVCMOS33 PULLUP TRUE } [get_ports { ESP_UART_RXD }]; # JD1 (ESP TXD -> FPGA RX)
+set_property -dict { PACKAGE_PIN H1    IOSTANDARD LVCMOS33 } [get_ports { ESP_CH_PD }];                # JD2 (ESP CH_PD, ~MCR[1])
+set_property -dict { PACKAGE_PIN G1    IOSTANDARD LVCMOS33 } [get_ports { ESP_RST_N }];                # JD3 (ESP RST#,  ~MCR[0])
+set_property -dict { PACKAGE_PIN G2    IOSTANDARD LVCMOS33 } [get_ports { ESP_UART_TXD }];             # JD9 (FPGA TX -> ESP RXD)
+set_property -dict { PACKAGE_PIN G3    IOSTANDARD LVCMOS33 PULLUP TRUE } [get_ports { ESP_JD_PU[0] }]; # JD4 (上拉保持高阻)
+set_property -dict { PACKAGE_PIN H2    IOSTANDARD LVCMOS33 PULLUP TRUE } [get_ports { ESP_JD_PU[1] }]; # JD7 (ESP GPIO2/0 上拉!)
+set_property -dict { PACKAGE_PIN G4    IOSTANDARD LVCMOS33 PULLUP TRUE } [get_ports { ESP_JD_PU[2] }]; # JD8 (ESP GPIO0/2 上拉!)
+set_property -dict { PACKAGE_PIN F3    IOSTANDARD LVCMOS33 PULLUP TRUE } [get_ports { ESP_JD_PU[3] }]; # JD10 (上拉保持高阻)
+
 ## 板载 microSD 卡槽 (SPI Mode 0: CMD=MOSI, DAT0=MISO, DAT3=CS_N, DAT1/2=拉高)
 set_property -dict { PACKAGE_PIN E2    IOSTANDARD LVCMOS33 } [get_ports { SD_RESET }];
 set_property -dict { PACKAGE_PIN A1    IOSTANDARD LVCMOS33 } [get_ports { SD_CD }];
@@ -117,17 +129,17 @@ set_property -dict { PACKAGE_PIN F13   IOSTANDARD LVCMOS33 } [get_ports { CAM_PC
 set_property -dict { PACKAGE_PIN G13   IOSTANDARD LVCMOS33 } [get_ports { CAM_D[0] }];               # JB9 (D0)
 set_property -dict { PACKAGE_PIN H16   IOSTANDARD LVCMOS33 } [get_ports { CAM_D[1] }];               # JB10 (D1)
 
-## 驱动与摆率约束 (降低 VGA / XCLK 振铃)
-set_property DRIVE 8   [get_ports { VGA_R[*] VGA_G[*] VGA_B[*] VGA_HS VGA_VS CAM_XCLK }];
-set_property SLEW SLOW [get_ports { VGA_R[*] VGA_G[*] VGA_B[*] VGA_HS VGA_VS CAM_XCLK }];
+## 驱动与摆率约束 (降低 VGA / XCLK / Pmod 杜邦线振铃)
+set_property DRIVE 8   [get_ports { VGA_R[*] VGA_G[*] VGA_B[*] VGA_HS VGA_VS CAM_XCLK ESP_UART_TXD ESP_CH_PD ESP_RST_N }];
+set_property SLEW SLOW [get_ports { VGA_R[*] VGA_G[*] VGA_B[*] VGA_HS VGA_VS CAM_XCLK ESP_UART_TXD ESP_CH_PD ESP_RST_N }];
 
 ## OV5640 像素时钟约束 (最大按 48 MHz 约束; JB8=F13 非专用时钟脚，开启非专用路由允许)
 create_clock -add -name cam_pclk_pin -period 20.833 [get_ports { CAM_PCLK }];
 set_property CLOCK_DEDICATED_ROUTE FALSE [get_nets -quiet CAM_PCLK_IBUF];
 
-## 低速异步外设与指示 IO 假路径 (复位/按键/开关/LED/数码管/PS2/串口/SCCB/SD 均已由 2-FF 同步器或低速协议保护)
-set_false_path -from [get_ports { CPU_RESETN SW[*] BTNC BTNU BTNL BTNR BTND PS2_CLK PS2_DATA UART_TXD_IN SD_CD SD_DAT[0] CAM_VSYNC CAM_HREF CAM_D[*] CAM_SIOD }];
-set_false_path -to   [get_ports { LED[*] CA CB CC CD CE CF CG DP AN[*] PS2_CLK PS2_DATA UART_RXD_OUT SD_RESET SD_SCK SD_CMD SD_DAT[1] SD_DAT[2] SD_DAT[3] CAM_SIOC CAM_SIOD CAM_RST_N CAM_PWDN }];
+## 低速异步外设与指示 IO 假路径 (复位/按键/开关/LED/数码管/PS2/串口/ESP8266/SCCB/SD 均已由 2-FF 同步器或低速协议保护)
+set_false_path -from [get_ports { CPU_RESETN SW[*] BTNC BTNU BTNL BTNR BTND PS2_CLK PS2_DATA UART_TXD_IN ESP_UART_RXD ESP_JD_PU[*] SD_CD SD_DAT[0] CAM_VSYNC CAM_HREF CAM_D[*] CAM_SIOD }];
+set_false_path -to   [get_ports { LED[*] CA CB CC CD CE CF CG DP AN[*] PS2_CLK PS2_DATA UART_RXD_OUT ESP_UART_TXD ESP_CH_PD ESP_RST_N SD_RESET SD_SCK SD_CMD SD_DAT[1] SD_DAT[2] SD_DAT[3] CAM_SIOC CAM_SIOD CAM_RST_N CAM_PWDN }];
 
 ## 跨时钟域异步组约束 (所有 CDC 均已由 ASYNC_REG 2-FF 同步器或格雷码 async_fifo 保护)
 ## Round 4: clk_100m (SoC)、clk_40m (SVGA 800x600)、ui_clk (MIG 75 MHz) 与 cam_pclk_pin 彼此独立异步

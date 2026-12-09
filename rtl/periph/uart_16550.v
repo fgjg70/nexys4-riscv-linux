@@ -55,15 +55,17 @@
 // ============================================================================
 
 module uart_16550 #(
-  parameter CLK_HZ  = 50_000_000,   // 系统主时钟频率 (实板 rv32_soc 传入 100_000_000)
-  parameter BAUD_HZ = 115_200       // 默认上电波特率 (DLM=DLL=0 时生效；仿真可调高加速)
+  parameter CLK_HZ     = 50_000_000, // 系统主时钟频率 (实板 rv32_soc 传入 100_000_000)
+  parameter BAUD_HZ    = 115_200,    // 默认上电波特率 (DLM=DLL=0 时生效；仿真可调高加速)
+  parameter FIFO_AW    = 4,          // TX FIFO 地址位宽 (4 -> 16B, 8 -> 256B LUTRAM)
+  parameter RX_FIFO_AW = FIFO_AW     // RX FIFO 地址位宽 (12 -> 4096B 单块 RAMB36E1 硬核 BRAM = 355ms@115200!)
 )(
   // ---- 全局时钟与复位 (sys_clk 域) ----
   input  wire        clk,           // 系统主时钟
   input  wire        rst,           // 高有效异步复位
 
   // ---- soc_bus 32-bit 从设备握手接口 (单拍应答) ----
-  input  wire        req,           // 事务请求有效 (由 soc_bus 译码 0x1000_0xxx)
+  input  wire        req,           // 事务请求有效 (由 soc_bus 译码 0x1000_0xxx / 0x1000_6xxx)
   input  wire        we,            // 写使能 (1=写，0=读)
   input  wire [31:0] addr,          // 字节地址 (内部按 reg-shift=2 取 addr[4:2])
   input  wire [31:0] wdata,         // 32 位写数据 (仅低 8 位有效)
@@ -71,10 +73,13 @@ module uart_16550 #(
   output reg         ack,           // 事务完成应答 (单拍高脉冲)
   output reg  [31:0] rdata,         // 32 位读出数据 (有效字节位于 [7:0]，高 24 位补 0)
 
-  // ---- 物理串口引脚与中断输出 ----
+  // ---- 物理串口引脚、Modem 控制输出、辅助脚监测与中断输出 ----
   output reg         uart_txd,      // 串行发送脚 (空闲=1，起始位=0，8N1)
   input  wire        uart_rxd,      // 串行接收脚 (异步外部输入，内部经 2-FF 同步)
-  output wire        irq_o,         // 高电平有效中断请求 (接 PLIC Source 1)
+  output wire        dtr_n,         // 标准 NS16550A DTR# (~MCR[0]，复位高；UART1 接 ESP RST#)
+  output wire        rts_n,         // 标准 NS16550A RTS# (~MCR[1]，复位高；UART1 接 ESP CH_PD)
+  input  wire [3:0]  aux_in,        // 4 位辅助只读输入 (UART1 接 JD10/JD8/JD7/JD4，防 Vivado 裁剪 PULLUP)
+  output wire        irq_o,         // 高电平有效中断请求 (接 PLIC Source 1 / Source 6)
 
   // ---- 仿真观测辅助输出 (仅用于 Testbench 零延迟抓取控制台打印，不影响综合功能) ----
   output reg         tx_push_pulse, // CPU 向 THR 写入 1 字节的当拍延迟一拍单周期脉冲
@@ -82,14 +87,28 @@ module uart_16550 #(
 );
 
   // 未编程 DLL/DLM 时使用的默认单比特系统时钟周期数 (100 MHz / 115200 ≈ 868)
-  localparam [20:0] DEFAULT_BIT_CYCLES = (CLK_HZ / BAUD_HZ);
+  localparam [20:0]         DEFAULT_BIT_CYCLES = (CLK_HZ / BAUD_HZ);
+  localparam                FIFO_DEPTH         = (1 << FIFO_AW);
+  localparam [FIFO_AW:0]    FIFO_FULL          = (1 << FIFO_AW);
+  localparam [FIFO_AW:0]    FIFO_ZERO          = {(FIFO_AW+1){1'b0}};
+  localparam [FIFO_AW:0]    FIFO_ONE           = {{FIFO_AW{1'b0}}, 1'b1};
+  localparam [FIFO_AW-1:0]  PTR_ZERO           = {FIFO_AW{1'b0}};
+  localparam [FIFO_AW-1:0]  PTR_ONE            = {{(FIFO_AW-1){1'b0}}, 1'b1};
+
+  localparam                RX_DEPTH           = (1 << RX_FIFO_AW);
+  localparam [15:0]         RX_DEPTH_16        = (16'd1 << RX_FIFO_AW);
+  localparam [RX_FIFO_AW:0] RX_FULL            = (1 << RX_FIFO_AW);
+  localparam [RX_FIFO_AW:0] RX_ZERO            = {(RX_FIFO_AW+1){1'b0}};
+  localparam [RX_FIFO_AW:0] RX_ONE             = {{RX_FIFO_AW{1'b0}}, 1'b1};
+  localparam [RX_FIFO_AW-1:0] RX_PTR_ZERO      = {RX_FIFO_AW{1'b0}};
+  localparam [RX_FIFO_AW-1:0] RX_PTR_ONE       = {{(RX_FIFO_AW-1){1'b0}}, 1'b1};
 
   // --------------------------------------------------------------------------
   // NS16550A 架构控制/状态寄存器
   // --------------------------------------------------------------------------
   reg [7:0] ier;        // Interrupt Enable Register (+0x04, DLAB=0): [0]=ERBFI, [1]=ETBEI
   reg [7:0] lcr;        // Line Control Register     (+0x0C): 复位 8'h03 (8N1), [7]=DLAB
-  reg [7:0] mcr;        // Modem Control Register    (+0x10): [4]=LOOP 内部环回
+  reg [7:0] mcr;        // Modem Control Register    (+0x10): [0]=DTR, [1]=RTS, [4]=LOOP
   reg [7:0] scr;        // Scratchpad Register       (+0x1C): 8-bit 通用暂存
   reg [7:0] dll;        // Divisor Latch Low         (+0x00, DLAB=1)
   reg [7:0] dlm;        // Divisor Latch High        (+0x04, DLAB=1)
@@ -98,24 +117,29 @@ module uart_16550 #(
 
   wire dlab     = lcr[7];  // 1 = 偏移 +0x00/+0x04 切换为分频锁存器 DLL/DLM
   wire loop_en  = mcr[4];  // 1 = 将 uart_txd 内部环回至 RX 同步器输入
+  assign dtr_n  = ~mcr[0]; // 复位 mcr=0 -> dtr_n=1 (释放外部器件复位)
+  assign rts_n  = ~mcr[1]; // 复位 mcr=0 -> rts_n=1 (保持外部器件使能)
 
   // --------------------------------------------------------------------------
-  // 16 字节 TX / RX 环形 FIFO (深度 16，计数器 5-bit 精确表示 0..16)
+  // TX 环形 FIFO (256B 分布式 LUTRAM) + RX 环形 FIFO (4 KB 单块硬核 BRAM FWFT)
   // --------------------------------------------------------------------------
-  // 资源说明：在主 always 块内带复位，Vivado 综合为 128-bit 小型 FF 阵列，
-  // 面积开销极小 (Artix-7 100T 拥有 >126,000 个 FF)，且保证复位后内容完全确定。
-  reg [7:0] tx_fifo [0:15];
-  reg [3:0] tx_head, tx_tail;  // tx_head=出队指针(送移位器), tx_tail=入队指针(CPU 写 THR)
-  reg [4:0] tx_cnt;            // TX FIFO 当前有效字节数 (0..16)
+  (* ram_style = "distributed" *) reg [7:0] tx_fifo [0:FIFO_DEPTH-1];
+  reg [FIFO_AW-1:0]    tx_head, tx_tail;
+  reg [FIFO_AW:0]      tx_cnt;
 
-  reg [7:0] rx_fifo [0:15];
-  reg [3:0] rx_head, rx_tail;  // rx_head=出队指针(CPU 读 RBR), rx_tail=入队指针(RX 移位完成)
-  reg [4:0] rx_cnt;            // RX FIFO 当前有效字节数 (0..16)
+  (* ram_style = "block" *) reg [7:0] rx_fifo [0:RX_DEPTH-1];
+  reg [RX_FIFO_AW-1:0] rx_head, rx_tail;
+  reg [RX_FIFO_AW:0]   rx_cnt;
+  reg [7:0]            rx_bram_q;
+  reg                  rx_byp_vld;
+  reg [7:0]            rx_byp_data;
 
-  wire tx_empty = (tx_cnt == 5'd0);
-  wire tx_full  = (tx_cnt == 5'd16);
-  wire rx_empty = (rx_cnt == 5'd0);
-  wire rx_full  = (rx_cnt == 5'd16);
+  wire tx_empty = (tx_cnt == FIFO_ZERO);
+  wire tx_full  = (tx_cnt == FIFO_FULL);
+  wire rx_empty = (rx_cnt == RX_ZERO);
+  wire rx_full  = (rx_cnt == RX_FULL);
+  wire [7:0] tx_head_data = tx_fifo[tx_head];
+  wire [7:0] rx_head_data = rx_byp_vld ? rx_byp_data : rx_bram_q;
 
   // --------------------------------------------------------------------------
   // 16x 波特率分频换算逻辑 (21-bit 防溢出设计)
@@ -142,8 +166,10 @@ module uart_16550 #(
   // --------------------------------------------------------------------------
   wire rxd_mux = loop_en ? uart_txd : uart_rxd;
   // ASYNC_REG 属性强制 Vivado 将两级同步触发器紧邻布置在同一 Slice 内，最大化 MTBF
-  (* ASYNC_REG = "TRUE" *) reg rx_s1;
-  (* ASYNC_REG = "TRUE" *) reg rx_s2;
+  (* ASYNC_REG = "TRUE" *) reg       rx_s1;
+  (* ASYNC_REG = "TRUE" *) reg       rx_s2;
+  (* ASYNC_REG = "TRUE" *) reg [3:0] aux_s1;
+  (* ASYNC_REG = "TRUE" *) reg [3:0] aux_s2;
   reg        rx_busy;        // 1 = 已检测到起始位，正在按中心点采样一帧
   reg [3:0]  rx_bits;        // 已采样数据位数 (0..7 采数据位，8 时采停止位中心结束)
   reg [7:0]  rx_sh;          // 接收移位缓冲 (右移实现 LSB-first)
@@ -165,7 +191,8 @@ module uart_16550 #(
   // LSR: [7]=0, [6]=TEMT(全空), [5]=THRE(TX FIFO 空), [4:2]=BI/FE/PE(0), [1]=OE, [0]=DR(RX 非空)
   wire [7:0] lsr_val = {1'b0, (tx_empty && !tx_busy), tx_empty, 3'b000, lsr_oe, !rx_empty};
 
-  // reg-shift = 2 地址解码：32-bit 步长对应 8 个 NS16550A 寄存器槽 (+0x00 .. +0x1C)
+  // reg-shift = 2 地址解码：+0x00..+0x1C 为标准 8 个 NS16550A 槽位；+0x20/+0x24 为扩展只读状态/能力字
+  wire       ext_reg = addr[5];
   wire [2:0] reg_sel = addr[4:2];
   wire       do_req  = req && !ack;
 
@@ -173,22 +200,33 @@ module uart_16550 #(
   // CPU 读写事件与 FIFO 并发动作解码
   // --------------------------------------------------------------------------
   // 所有入队/出队信号在时钟上升沿前统一组合解码，以便在主 always 块中无冲突处理并发 push+pop
-  wire cpu_tx_push  = do_req && we  && !dlab && (reg_sel == 3'd0) && !tx_full;   // 写 THR 且未满
-  wire cpu_rx_pop   = do_req && !we && !dlab && (reg_sel == 3'd0) && !rx_empty;  // 读 RBR 且非空
-  wire cpu_tx_clear = do_req && we  && (reg_sel == 3'd2) && wdata[2];            // 写 FCR[2] 清 TX FIFO
-  wire cpu_rx_clear = do_req && we  && (reg_sel == 3'd2) && wdata[1];            // 写 FCR[1] 清 RX FIFO
-  wire cpu_iir_read = do_req && !we && (reg_sel == 3'd2);                        // 读 IIR (可能清 thre_ip)
-  wire cpu_lsr_read = do_req && !we && (reg_sel == 3'd5);                        // 读 LSR (清 lsr_oe)
-  wire cpu_ier_wr   = do_req && we  && !dlab && (reg_sel == 3'd1);               // 写 IER (检测 IER[1] 上升沿)
+  wire cpu_tx_push  = do_req && we  && !ext_reg && !dlab && (reg_sel == 3'd0) && !tx_full;   // 写 THR 且未满
+  wire cpu_rx_pop   = do_req && !we && !ext_reg && !dlab && (reg_sel == 3'd0) && !rx_empty;  // 读 RBR 且非空
+  wire cpu_tx_clear = do_req && we  && !ext_reg && (reg_sel == 3'd2) && wdata[2];            // 写 FCR[2] 清 TX FIFO
+  wire cpu_rx_clear = do_req && we  && !ext_reg && (reg_sel == 3'd2) && wdata[1];            // 写 FCR[1] 清 RX FIFO
+  wire cpu_iir_read = do_req && !we && !ext_reg && (reg_sel == 3'd2);                        // 读 IIR (可能清 thre_ip)
+  wire cpu_lsr_read = do_req && !we && !ext_reg && (reg_sel == 3'd5);                        // 读 LSR (清 lsr_oe)
+  wire cpu_ier_wr   = do_req && we  && !ext_reg && !dlab && (reg_sel == 3'd1);               // 写 IER (检测 IER[1] 上升沿)
 
   wire tx_pop_now   = !tx_busy && !tx_empty && !cpu_tx_clear;      // 移位器空闲且 TX FIFO 有数据
   wire rx_push_now  = rx_done_pulse && !rx_full && !cpu_rx_clear;  // 收到完整字节且 RX FIFO 未满
   wire rx_ovf_now   = rx_done_pulse &&  rx_full && !cpu_rx_clear;  // 收到完整字节但 RX FIFO 已满 -> OE
 
   // --------------------------------------------------------------------------
-  // 主时序块：寄存器读写、THRE/OE 标志维护、双 16B FIFO 与 TX/RX 串行引擎
+  // 独立无复位同步存储体：TX=分布式 LUTRAM，RX=单块硬核 BRAM (SDP FWFT 预取)
   // --------------------------------------------------------------------------
-  integer i;
+  wire [RX_FIFO_AW-1:0] rx_rd_addr = cpu_rx_clear ? RX_PTR_ZERO
+                                   : cpu_rx_pop   ? (rx_head + RX_PTR_ONE)
+                                   :                rx_head;
+  always @(posedge clk) begin
+    if (!rst && !cpu_tx_clear && cpu_tx_push) tx_fifo[tx_tail] <= wdata[7:0];
+    if (!rst && !cpu_rx_clear && rx_push_now) rx_fifo[rx_tail] <= rx_done_byte;
+    rx_bram_q <= rx_fifo[rx_rd_addr];
+  end
+
+  // --------------------------------------------------------------------------
+  // 主时序块：寄存器读写、THRE/OE 标志维护、双环形 FIFO 指针与 TX/RX 串行引擎
+  // --------------------------------------------------------------------------
   always @(posedge clk or posedge rst) begin
     if (rst) begin
       ack           <= 1'b0;
@@ -201,12 +239,14 @@ module uart_16550 #(
       dlm           <= 8'd0;
       thre_ip       <= 1'b1;   // 复位时 TX FIFO 为空，软件一旦置位 IER[1] 即可触发首次 THRE
       lsr_oe        <= 1'b0;
-      tx_head       <= 4'd0;
-      tx_tail       <= 4'd0;
-      tx_cnt        <= 5'd0;
-      rx_head       <= 4'd0;
-      rx_tail       <= 4'd0;
-      rx_cnt        <= 5'd0;
+      tx_head       <= PTR_ZERO;
+      tx_tail       <= PTR_ZERO;
+      tx_cnt        <= FIFO_ZERO;
+      rx_head       <= RX_PTR_ZERO;
+      rx_tail       <= RX_PTR_ZERO;
+      rx_cnt        <= RX_ZERO;
+      rx_byp_vld    <= 1'b0;
+      rx_byp_data   <= 8'd0;
       uart_txd      <= 1'b1;   // UART 空闲线电平必须为高 (Mark)
       tx_busy       <= 1'b0;
       tx_sh         <= 10'h3FF;
@@ -214,6 +254,8 @@ module uart_16550 #(
       tx_cnt_cyc    <= 21'd0;
       rx_s1         <= 1'b1;   // 同步器复位为 1，防止复位释放首拍误判成起始位 0
       rx_s2         <= 1'b1;
+      aux_s1        <= 4'hF;
+      aux_s2        <= 4'hF;
       rx_busy       <= 1'b0;
       rx_bits       <= 4'd0;
       rx_sh         <= 8'd0;
@@ -222,10 +264,6 @@ module uart_16550 #(
       rx_done_byte  <= 8'd0;
       tx_push_pulse <= 1'b0;
       tx_push_byte  <= 8'd0;
-      for (i = 0; i < 16; i = i + 1) begin
-        tx_fifo[i] <= 8'd0;
-        rx_fifo[i] <= 8'd0;
-      end
     end
     else begin
       ack           <= do_req;
@@ -247,7 +285,7 @@ module uart_16550 #(
       //   (a) FCR[2] 清空 TX FIFO；
       //   (b) TX FIFO 恰好从 1 字节出队变为 0 字节的变空边沿 (tx_pop_now && tx_cnt==1)；
       //   (c) TX FIFO 已空状态下软件将 IER[1] 由 0 写 1 (匹配 Linux serial8250_start_tx 契约)。
-      else if (cpu_tx_clear || (tx_pop_now && (tx_cnt == 5'd1)) ||
+      else if (cpu_tx_clear || (tx_pop_now && (tx_cnt == FIFO_ONE)) ||
                (cpu_ier_wr && wdata[1] && !ier[1] && tx_empty)) begin
         thre_ip <= 1'b1;
       end
@@ -261,20 +299,30 @@ module uart_16550 #(
       if (do_req) begin
         if (we) begin
           rdata <= 32'd0;
+          if (!ext_reg) begin
+            case (reg_sel)
+              3'd0: if (dlab) dll <= wdata[7:0];              // DLAB=0 时写 THR 由 TX FIFO 逻辑接管
+              3'd1: if (dlab) dlm <= wdata[7:0];
+                    else      ier <= {4'd0, wdata[3:0]};      // NS16550A IER 高 4 位恒为 0
+              3'd2: ;                                         // FCR 清空位已由 cpu_tx_clear/cpu_rx_clear 解码
+              3'd3: lcr <= wdata[7:0];
+              3'd4: mcr <= wdata[7:0];
+              3'd7: scr <= wdata[7:0];
+              default: ;
+            endcase
+          end
+        end
+        else if (ext_reg) begin
           case (reg_sel)
-            3'd0: if (dlab) dll <= wdata[7:0];              // DLAB=0 时写 THR 由 TX FIFO 逻辑接管
-            3'd1: if (dlab) dlm <= wdata[7:0];
-                  else      ier <= {4'd0, wdata[3:0]};      // NS16550A IER 高 4 位恒为 0
-            3'd2: ;                                         // FCR 清空位已由 cpu_tx_clear/cpu_rx_clear 解码
-            3'd3: lcr <= wdata[7:0];
-            3'd4: mcr <= wdata[7:0];
-            3'd7: scr <= wdata[7:0];
-            default: ;
+            3'd0: rdata <= {{(15-RX_FIFO_AW){1'b0}}, rx_cnt, {(15-FIFO_AW){1'b0}}, tx_cnt};
+            3'd1: rdata <= {16'h4E58, RX_DEPTH_16};           // "NX" + RX FIFO 深度 (0x4E581000=4KB)
+            3'd2: rdata <= {27'd0, rx_s2, aux_s2};            // +0x28: 实时脚电平 [4]=RXD, [3:0]=aux_in
+            default: rdata <= 32'd0;
           endcase
         end
         else begin
           case (reg_sel)
-            3'd0: rdata <= {24'd0, dlab ? dll : (rx_empty ? 8'd0 : rx_fifo[rx_head])};
+            3'd0: rdata <= {24'd0, dlab ? dll : (rx_empty ? 8'd0 : rx_head_data)};
             3'd1: rdata <= {24'd0, dlab ? dlm : ier};
             3'd2: rdata <= {24'd0, iir_val};
             3'd3: rdata <= {24'd0, lcr};
@@ -287,24 +335,23 @@ module uart_16550 #(
         end
       end
 
-      // ---- 4. 16 字节 TX FIFO 指针与计数维护 ----
+      // ---- 4. TX FIFO 指针与计数维护 ----
       // FCR[2] 清空优先级最高；正常运行时用 2-bit {push, pop} 保证同拍一进一出时 tx_cnt 不变
       if (cpu_tx_clear) begin
-        tx_head <= 4'd0;
-        tx_tail <= 4'd0;
-        tx_cnt  <= 5'd0;
+        tx_head <= PTR_ZERO;
+        tx_tail <= PTR_ZERO;
+        tx_cnt  <= FIFO_ZERO;
       end
       else begin
         if (cpu_tx_push) begin
-          tx_fifo[tx_tail] <= wdata[7:0];
-          tx_tail          <= tx_tail + 4'd1;
+          tx_tail <= tx_tail + PTR_ONE;
         end
         if (tx_pop_now) begin
-          tx_head <= tx_head + 4'd1;
+          tx_head <= tx_head + PTR_ONE;
         end
         case ({cpu_tx_push, tx_pop_now})
-          2'b10: tx_cnt <= tx_cnt + 5'd1;
-          2'b01: tx_cnt <= tx_cnt - 5'd1;
+          2'b10: tx_cnt <= tx_cnt + FIFO_ONE;
+          2'b01: tx_cnt <= tx_cnt - FIFO_ONE;
           default: ;
         endcase
       end
@@ -313,7 +360,7 @@ module uart_16550 #(
       if (tx_pop_now) begin
         // 从 TX FIFO 队头取 1 字节拼成 10-bit 帧并立刻拉低起始位，零空闲拍启动发送
         tx_busy    <= 1'b1;
-        tx_sh      <= {1'b1, tx_fifo[tx_head], 1'b0};
+        tx_sh      <= {1'b1, tx_head_data, 1'b0};
         tx_bits    <= 4'd10;
         tx_cnt_cyc <= bit_reload;
         uart_txd   <= 1'b0; // 立即拉低起始位
@@ -341,6 +388,8 @@ module uart_16550 #(
       // ---- 6. RX 两级异步同步与高精度中心点采样接收状态机 ----
       rx_s1         <= rxd_mux;
       rx_s2         <= rx_s1;
+      aux_s1        <= aux_in;
+      aux_s2        <= aux_s1;
       rx_done_pulse <= 1'b0;
 
       if (!rx_busy) begin
@@ -371,23 +420,30 @@ module uart_16550 #(
         end
       end
 
-      // ---- 7. 16 字节 RX FIFO 指针与计数维护 ----
+      // ---- 7. RX FIFO 指针、计数与 BRAM FWFT 写读同址旁路维护 ----
       if (cpu_rx_clear) begin
-        rx_head <= 4'd0;
-        rx_tail <= 4'd0;
-        rx_cnt  <= 5'd0;
+        rx_head     <= RX_PTR_ZERO;
+        rx_tail     <= RX_PTR_ZERO;
+        rx_cnt      <= RX_ZERO;
+        rx_byp_vld  <= 1'b0;
       end
       else begin
+        if (rx_push_now && (rx_rd_addr == rx_tail)) begin
+          rx_byp_vld  <= 1'b1;
+          rx_byp_data <= rx_done_byte;
+        end
+        else if (cpu_rx_pop) begin
+          rx_byp_vld  <= 1'b0;
+        end
         if (rx_push_now) begin
-          rx_fifo[rx_tail] <= rx_done_byte;
-          rx_tail          <= rx_tail + 4'd1;
+          rx_tail <= rx_tail + RX_PTR_ONE;
         end
         if (cpu_rx_pop) begin
-          rx_head <= rx_head + 4'd1;
+          rx_head <= rx_head + RX_PTR_ONE;
         end
         case ({rx_push_now, cpu_rx_pop})
-          2'b10: rx_cnt <= rx_cnt + 5'd1;
-          2'b01: rx_cnt <= rx_cnt - 5'd1;
+          2'b10: rx_cnt <= rx_cnt + RX_ONE;
+          2'b01: rx_cnt <= rx_cnt - RX_ONE;
           default: ;
         endcase
       end

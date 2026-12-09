@@ -267,24 +267,26 @@ static void ui_draw_banner(const char *model, const char *bridge_label,
 
     ui_box_line(C_CORAL, C_CARD_BG, "", W);
     ui_box_bottom(C_CORAL, W);
-    printf("  " C_MUTED "输入问题或 " C_CYAN "/help" C_MUTED " " U_MIDDOT
-           " " C_CYAN "Ctrl+C/Esc" C_MUTED " 中止生成 " U_MIDDOT
-           " " C_CYAN "/q /exit Ctrl+D" C_MUTED " 退出 " U_MIDDOT
-           " " C_CYAN "F10" C_MUTED " 紧急强退" C_RESET "\n\n");
+    printf("  " C_MUTED "输入问题、" C_CYAN "!<命令>" C_MUTED " 直接执行终端或 " C_CYAN "/help" C_MUTED " " U_MIDDOT
+           " " C_CYAN "Ctrl+C/Esc" C_MUTED " 中止 " U_MIDDOT
+           " " C_CYAN "/q" C_MUTED " 退出 " U_MIDDOT
+           " " C_CYAN "F10" C_MUTED " 强退" C_RESET "\n\n");
     fflush(stdout);
 }
 
 static void ui_draw_help_card(void) {
     const int W = 92;
     ui_box_top(C_BORDER, C_CYAN_B "命令与快捷参考" C_RESET, W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "!<命令>" C_TEXT "      像 Claude Code 一样直执行终端命令 (例: !ls、!ping baidu.com、!ifconfig)", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/wifi [子令]" C_TEXT " 查看或操作 ESP-01 Wi-Fi (等价 !wifi status / scan / join / https-test)", W);
     ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/think" C_TEXT "       切换 DeepSeek-V4.1-Flash 思考模式 (Thinking ON/OFF)", W);
     ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/hw" C_TEXT "          查看开发板实时硬件面板 (16x LED / 8位数码管 / 开关 / 按键)", W);
     ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/led <hex>" C_TEXT "   本地直控 16 颗 LED (例: /led 00ff 或 /led auto 恢复硬件心跳)", W);
     ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/seg <hex>" C_TEXT "   本地直控 8 位七段数码管 (例: /seg 20261203 或 /seg pc 恢复实时PC)", W);
-    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/status" C_TEXT "      检测 DeepSeek 桥接连通性与当前配置", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/status" C_TEXT "      检测 DeepSeek 桥接 / Wi-Fi 连通性与当前配置", W);
     ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/demo" C_TEXT "        运行一次内置全流程演示 (思考链 + 硬件工具调用 + 代码卡片)", W);
     ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/clear" C_TEXT "       清空屏幕与多轮对话上下文   " C_CYAN "/exit /q" C_TEXT " 或 " C_CYAN "Ctrl+D" C_TEXT " 退出回 Shell", W);
-    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "Ctrl+C / Esc" C_TEXT " 流式生成中立即中止当前轮   " C_CYAN "F10 (连按两次)" C_TEXT " 终端紧急强退恢复主屏", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "Ctrl+C / Esc" C_TEXT " 流式生成或命令运行中立即中止   " C_CYAN "F10 (连按两次)" C_TEXT " 终端紧急强退恢复主屏", W);
     ui_box_bottom(C_BORDER, W);
     fputs("\n", stdout);
     fflush(stdout);

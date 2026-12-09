@@ -44,6 +44,22 @@ static char g_model[64] = "deepseek-flash";
 static nx4_hw_t   g_hw;
 static nx4_link_t g_link;
 
+static void set_link_badge(int state, const char *icon, const char *suffix) {
+    char msg[64];
+    const char *nm = (g_link.kind == NX4_LINK_EXEC) ? "WiFi" : "Bridge";
+    snprintf(msg, sizeof(msg), "%s %s:%s", icon, nm, suffix);
+    ui_set_bridge_status(g_fullscreen, state, msg);
+}
+
+static int pong_is_online(const char *pong) {
+    if (!pong || strncmp(pong, "PONG", 4) != 0) return 0;
+    /* Check if standalone ESP-01 reports wifi_offline */
+    for (const char *p = pong; *p; p++) {
+        if (strncmp(p, "wifi_offline", 12) == 0) return 0;
+    }
+    return 1;
+}
+
 /* Parse 16-bit LED mask: supports 0x00FF, 0b0000000011111111, 16-bit binary, or hex ("00ff") */
 static uint16_t parse_led_mask(const char *s) {
     while (*s == ' ' || *s == '\t') s++;
@@ -290,8 +306,8 @@ static void run_bridge_turn(const char *prompt) {
     snprintf(line, sizeof(line), "USER %s", esc);
     if (nx4_link_send_line(&g_link, line) != 0) {
         g_bridge_verified = 0;
-        ui_set_bridge_status(g_fullscreen, 4, U_CROSS " Bridge:断开");
-        ui_draw_error("与 DeepSeek 桥接断开连接，请检查 bridge / ESP32");
+        set_link_badge(4, U_CROSS, "断开");
+        ui_draw_error("与 DeepSeek 桥接断开连接，请检查 bridge / ESP-01 Wi-Fi");
         return;
     }
 
@@ -302,12 +318,12 @@ static void run_bridge_turn(const char *prompt) {
     int react_steps = 0;
     int ui_phase = 0; /* 0=wait, 1=think, 2=tok, 3=tool, 4=sts */
     g_tool_seq = 0;
-    ui_set_bridge_status(g_fullscreen, 2, U_DIAMOND " Bridge:等待AI");
+    set_link_badge(2, U_DIAMOND, "等待AI");
 
     int abort_fd = -1;
-    int rx_timeout_ms = (g_link.kind == NX4_LINK_TTY) ? 180000 : 0;
+    int rx_timeout_ms = (g_link.kind == NX4_LINK_TTY || g_link.kind == NX4_LINK_EXEC) ? 180000 : 0;
 #ifndef _WIN32
-    if (g_tty_in && g_link.kind == NX4_LINK_TTY) {
+    if (g_tty_in && (g_link.kind == NX4_LINK_TTY || g_link.kind == NX4_LINK_EXEC)) {
         nx4_tty_set_interrupt_mode(0);
         abort_fd = 0;
     }
@@ -326,8 +342,9 @@ static void run_bridge_turn(const char *prompt) {
             usleep(120000);
 #endif
             nx4_link_drain_rx(&g_link);
-            ui_set_bridge_status(g_fullscreen, g_bridge_verified ? 1 : 3,
-                                 g_bridge_verified ? (U_DOT " Bridge:在线") : (U_CIRCLE " Bridge:待重连"));
+            set_link_badge(g_bridge_verified ? 1 : 3,
+                           g_bridge_verified ? U_DOT : U_CIRCLE,
+                           g_bridge_verified ? "在线" : "待重连");
             printf("\n  " C_AMBER U_WARN " 已由用户中止当前生成 (Ctrl+C / Esc)" C_RESET "\n\n");
             fflush(stdout);
             return;
@@ -341,7 +358,7 @@ static void run_bridge_turn(const char *prompt) {
             nx4_link_send_line(&g_link, "ABORT");
             nx4_link_drain_rx(&g_link);
             g_bridge_verified = 0;
-            ui_set_bridge_status(g_fullscreen, 4, U_CROSS " Bridge:超时");
+            set_link_badge(4, U_CROSS, "超时");
             ui_draw_error("等待桥接响应超时 (180s)，已自动恢复输入");
             return;
         }
@@ -352,7 +369,7 @@ static void run_bridge_turn(const char *prompt) {
             ui_think_end(&tk);
             ui_md_finish(&md);
             g_bridge_verified = 0;
-            ui_set_bridge_status(g_fullscreen, 4, U_CROSS " Bridge:断开");
+            set_link_badge(4, U_CROSS, "断开");
             ui_draw_error("桥接读取超时或断开");
             return;
         }
@@ -365,7 +382,7 @@ static void run_bridge_turn(const char *prompt) {
         } else if (strncmp(line, "RSN ", 4) == 0) {
             if (ui_phase != 1) {
                 ui_phase = 1;
-                ui_set_bridge_status(g_fullscreen, 2, U_DIAMOND " Bridge:思考中");
+                set_link_badge(2, U_DIAMOND, "思考中");
             }
             if (g_thinking) {
                 nx4_proto_unescape(line + 4, unesc, sizeof(unesc));
@@ -374,7 +391,7 @@ static void run_bridge_turn(const char *prompt) {
         } else if (strncmp(line, "TOK ", 4) == 0) {
             if (ui_phase != 2) {
                 ui_phase = 2;
-                ui_set_bridge_status(g_fullscreen, 2, U_DIAMOND " Bridge:输出中");
+                set_link_badge(2, U_DIAMOND, "输出中");
             }
             ui_think_end(&tk);
             nx4_proto_unescape(line + 4, unesc, sizeof(unesc));
@@ -403,7 +420,7 @@ static void run_bridge_turn(const char *prompt) {
                 ui_md_finish(&md);
                 ui_md_init(&md);
                 ui_phase = 3;
-                ui_set_bridge_status(g_fullscreen, 2, U_DOT " Bridge:工具中");
+                set_link_badge(2, U_DOT, "工具中");
 
 #ifndef _WIN32
                 if (g_tty_in) nx4_tty_ensure_cooked_echo(0);
@@ -427,7 +444,7 @@ static void run_bridge_turn(const char *prompt) {
             if (abort_fd >= 0) nx4_tty_set_interrupt_mode(0);
 #endif
             ui_phase = 0;
-            ui_set_bridge_status(g_fullscreen, 2, U_DIAMOND " Bridge:等待AI");
+            set_link_badge(2, U_DIAMOND, "等待AI");
 
             char tres_esc[2048];
             char reply[2560];
@@ -438,7 +455,7 @@ static void run_bridge_turn(const char *prompt) {
                 if (g_tty_in) nx4_tty_ensure_cooked_echo(0);
 #endif
                 g_bridge_verified = 0;
-                ui_set_bridge_status(g_fullscreen, 4, U_CROSS " Bridge:断开");
+                set_link_badge(4, U_CROSS, "断开");
                 ui_draw_error("回传工具结果失败");
                 return;
             }
@@ -451,7 +468,7 @@ static void run_bridge_turn(const char *prompt) {
 #endif
             ui_think_end(&tk);
             ui_md_finish(&md);
-            ui_set_bridge_status(g_fullscreen, 1, U_DOT " Bridge:在线");
+            set_link_badge(1, U_DOT, "在线");
             ui_draw_footer(g_model, tools_used, ms, in_tok + out_tok, g_thinking);
             return;
         } else if (strncmp(line, "ERR ", 4) == 0) {
@@ -461,7 +478,7 @@ static void run_bridge_turn(const char *prompt) {
 #endif
             ui_think_end(&tk);
             ui_md_finish(&md);
-            ui_set_bridge_status(g_fullscreen, 4, U_CROSS " Bridge:异常");
+            set_link_badge(4, U_CROSS, "异常");
             nx4_proto_unescape(line + 4, unesc, sizeof(unesc));
             ui_draw_error(unesc);
             return;
@@ -470,11 +487,13 @@ static void run_bridge_turn(const char *prompt) {
 }
 
 #ifndef _WIN32
-/* Silently refresh top-bar Bridge badge every 8s while waiting idle at the prompt */
+/* Silently refresh top-bar Bridge badge while waiting idle at the prompt */
 static void idle_probe_bridge_before_fgets(void) {
-    if (!g_fullscreen || !g_tty_in || !g_link.connected || g_link.kind != NX4_LINK_TTY) return;
+    if (!g_fullscreen || !g_tty_in || !g_link.connected ||
+        (g_link.kind != NX4_LINK_TTY && g_link.kind != NX4_LINK_EXEC)) return;
+    int interval_ms = (g_link.kind == NX4_LINK_EXEC) ? 30000 : 8000;
     for (;;) {
-        if (nx4_fd_wait_readable(0, 8000)) return;
+        if (nx4_fd_wait_readable(0, interval_ms)) return;
         nx4_link_drain_rx(&g_link);
         int ok = 0;
         if (nx4_link_send_line(&g_link, "PING") == 0) {
@@ -483,7 +502,7 @@ static void idle_probe_bridge_before_fgets(void) {
                 if (nx4_fd_wait_readable(g_link.fd, 150)) {
                     char pong[128];
                     if (nx4_link_recv_line_ex(&g_link, pong, sizeof(pong), -1, 400) > 0 &&
-                        strncmp(pong, "PONG", 4) == 0) {
+                        pong_is_online(pong)) {
                         ok = 1;
                     }
                     break;
@@ -492,12 +511,61 @@ static void idle_probe_bridge_before_fgets(void) {
         }
         if (ok != g_bridge_verified) {
             g_bridge_verified = ok;
-            ui_set_bridge_status(g_fullscreen, ok ? 1 : 4,
-                                 ok ? (U_DOT " Bridge:在线") : (U_CROSS " Bridge:断开"));
+            set_link_badge(ok ? 1 : 4, ok ? U_DOT : U_CROSS, ok ? "在线" : "断开");
         }
     }
 }
 #endif
+
+/* Direct Claude Code-style local shell execution (!<cmd>) without invoking LLM */
+static void run_direct_bang_shell(const char *raw_cmd) {
+    const char *cmd = raw_cmd;
+    while (*cmd == ' ' || *cmd == '\t') cmd++;
+    if (!cmd[0]) {
+        printf("  " C_AMBER "!" C_TEXT " 用法: " C_CYAN "!<终端命令>" C_TEXT
+               "（例如 " C_CYAN "!ls" C_TEXT "、" C_CYAN "!free -m" C_TEXT "、"
+               C_CYAN "!ifconfig" C_TEXT "、" C_CYAN "!ping -c 2 baidu.com" C_TEXT "）" C_RESET "\n\n");
+        return;
+    }
+#ifndef _WIN32
+    if (strcmp(cmd, "cd") == 0 || strncmp(cmd, "cd ", 3) == 0 || strncmp(cmd, "cd\t", 3) == 0) {
+        const char *dir = (cmd[2] == '\0') ? "/" : (cmd + 3);
+        while (*dir == ' ' || *dir == '\t') dir++;
+        if (!dir[0]) dir = "/";
+        ui_tool_call("!cd", dir, 1);
+        if (chdir(dir) == 0) {
+            char cwd[256] = "";
+            if (getcwd(cwd, sizeof(cwd))) {
+                ui_tool_result(1, cwd);
+            } else {
+                ui_tool_result(1, dir);
+            }
+        } else {
+            char msg[192];
+            snprintf(msg, sizeof(msg), "无法切换目录: %s", dir);
+            ui_tool_result(0, msg);
+        }
+        fputs("\n", stdout);
+        return;
+    }
+#endif
+    static char out[4096];
+    out[0] = 0;
+    ui_tool_call("!Bash", cmd, 1);
+    int sh_abort_fd = -1;
+#ifndef _WIN32
+    if (g_tty_in) {
+        nx4_tty_set_interrupt_mode(0);
+        sh_abort_fd = 0;
+    }
+#endif
+    int rc = nx4_run_shell_ex(cmd, out, sizeof(out), sh_abort_fd, 45000);
+#ifndef _WIN32
+    if (g_tty_in) nx4_tty_ensure_cooked_echo(0);
+#endif
+    ui_tool_result(rc == 0, out[0] ? out : (rc == 0 ? "(命令执行成功，无输出)" : "(命令返回非零退出码)"));
+    fputs("\n", stdout);
+}
 
 static void sync_bridge_config(void) {
     if (!g_link.connected) return;
@@ -579,12 +647,15 @@ int main(int argc, char **argv) {
                 g_bridge_verified = 1;
             } else {
                 char pong[128] = "";
-                int wsec = (wait_bridge_sec > 0) ? wait_bridge_sec : (once_cmd ? 15 : 3);
-                if (nx4_link_wait_pong(&g_link, wsec, pong, sizeof(pong)) == 0) {
-                    snprintf(bridge_label_buf, sizeof(bridge_label_buf), "%.16s (Live)", endpoint);
+                int wsec = (wait_bridge_sec > 0) ? wait_bridge_sec
+                         : (once_cmd ? 15 : ((g_link.kind == NX4_LINK_EXEC) ? 8 : 3));
+                if (nx4_link_wait_pong(&g_link, wsec, pong, sizeof(pong)) == 0 && pong_is_online(pong)) {
+                    snprintf(bridge_label_buf, sizeof(bridge_label_buf), "%s (Live)",
+                             (g_link.kind == NX4_LINK_EXEC) ? "ESP-01 Wi-Fi" : endpoint);
                     g_bridge_verified = 1;
                 } else {
-                    snprintf(bridge_label_buf, sizeof(bridge_label_buf), "%.16s (Wait)", endpoint);
+                    snprintf(bridge_label_buf, sizeof(bridge_label_buf), "%s (Offline)",
+                             (g_link.kind == NX4_LINK_EXEC) ? "ESP-01 Wi-Fi" : endpoint);
                 }
             }
             sync_bridge_config();
@@ -596,8 +667,8 @@ int main(int argc, char **argv) {
     if (fullscreen) {
         ui_enter_workspace(g_model);
         if (!g_link.connected)       ui_set_bridge_status(1, 3, U_CIRCLE " 离线演示");
-        else if (g_bridge_verified)  ui_set_bridge_status(1, 1, U_DOT " Bridge:在线");
-        else                         ui_set_bridge_status(1, 4, U_CROSS " Bridge:未连");
+        else if (g_bridge_verified)  set_link_badge(1, U_DOT, "在线");
+        else                         set_link_badge(4, U_CROSS, "未连");
     }
     ui_draw_banner(g_model, bridge_label, g_thinking, g_hw.live);
 
@@ -637,6 +708,21 @@ int main(int argc, char **argv) {
         ui_prompt_end();
         g_tool_seq = 0;
         if (len == 0) continue;
+
+        /* Direct Claude Code-style local shell mode: !<cmd> or /bash <cmd> or /wifi [args] */
+        if (input[0] == '!') {
+            run_direct_bang_shell(input + 1);
+            continue;
+        } else if (strcmp(input, "/bash") == 0 || strncmp(input, "/bash ", 6) == 0) {
+            run_direct_bang_shell((input[5] == ' ') ? (input + 6) : "");
+            continue;
+        } else if (strcmp(input, "/wifi") == 0 || strncmp(input, "/wifi ", 6) == 0) {
+            char wcmd[512];
+            if (input[5] == ' ' && input[6]) snprintf(wcmd, sizeof(wcmd), "wifi %.480s", input + 6);
+            else                             snprintf(wcmd, sizeof(wcmd), "wifi status");
+            run_direct_bang_shell(wcmd);
+            continue;
+        }
 
         /* Slash commands & clean exit aliases */
         if (strcmp(input, "/exit") == 0 || strcmp(input, "/quit") == 0 ||
@@ -682,7 +768,7 @@ int main(int argc, char **argv) {
                 char pong[256];
                 int st_fd = -1;
 #ifndef _WIN32
-                if (g_tty_in && g_link.kind == NX4_LINK_TTY) {
+                if (g_tty_in && (g_link.kind == NX4_LINK_TTY || g_link.kind == NX4_LINK_EXEC)) {
                     nx4_tty_set_interrupt_mode(0);
                     st_fd = 0;
                 }
@@ -691,16 +777,16 @@ int main(int argc, char **argv) {
 #ifndef _WIN32
                 if (g_tty_in) nx4_tty_ensure_cooked_echo(0);
 #endif
-                if (rn > 0 && strncmp(pong, "PONG", 4) == 0) {
+                if (rn > 0 && pong_is_online(pong)) {
                     g_bridge_verified = 1;
-                    ui_set_bridge_status(g_fullscreen, 1, U_DOT " Bridge:在线");
+                    set_link_badge(1, U_DOT, "在线");
                     printf("  " C_GREEN U_CHECK " Bridge 在线: %s (%s)" C_RESET "\n\n", endpoint, pong);
                 } else if (rn == NX4_RECV_ABORT) {
                     printf("  " C_AMBER U_WARN " 已取消状态探测" C_RESET "\n\n");
                 } else {
                     g_bridge_verified = 0;
-                    ui_set_bridge_status(g_fullscreen, 4, U_CROSS " Bridge:断开");
-                    ui_draw_error("Bridge 未响应 PING (5s 超时，请检查 PC 串口桥接)");
+                    set_link_badge(4, U_CROSS, "断开");
+                    ui_draw_error("Bridge/Wi-Fi 未在线（可退出后运行 wifi status 或检查 PC 串口桥接）");
                 }
             } else {
                 ui_set_bridge_status(g_fullscreen, 3, U_CIRCLE " 离线演示");

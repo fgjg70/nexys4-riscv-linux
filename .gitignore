@@ -35,3 +35,9 @@ __pycache__/
 Thumbs.db
 *.tmp
 *.bak
+
+# Local secrets (NEVER commit)
+.deepseek.env
+*.key
+.env
+.env.*

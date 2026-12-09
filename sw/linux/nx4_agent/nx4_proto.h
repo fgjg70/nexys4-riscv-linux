@@ -93,6 +93,7 @@ typedef int nx4_sock_t;
 #define NX4_LINK_TCP  1
 #define NX4_LINK_TTY  2
 #define NX4_LINK_MMIO 3
+#define NX4_LINK_EXEC 4
 
 #define NX4_RECV_ABORT   (-2)
 #define NX4_RECV_TIMEOUT (-3)
@@ -103,6 +104,8 @@ typedef struct {
     int        connected;
     nx4_sock_t sock;
     int        fd;
+    int        tx_fd;
+    long       child_pid;
     int        mem_fd;
     volatile uint32_t *uart_mmio;
 #if !defined(_WIN32)
@@ -191,10 +194,12 @@ static int nx4_mmio_uart_rx(volatile uint32_t *u, char *buf, size_t max_len) {
 
 static int nx4_link_open(nx4_link_t *lk, const char *endpoint) {
     memset(lk, 0, sizeof(*lk));
-    lk->kind   = NX4_LINK_NONE;
-    lk->sock   = NX4_INVALID_SOCK;
-    lk->fd     = -1;
-    lk->mem_fd = -1;
+    lk->kind      = NX4_LINK_NONE;
+    lk->sock      = NX4_INVALID_SOCK;
+    lk->fd        = -1;
+    lk->tx_fd     = -1;
+    lk->child_pid = -1;
+    lk->mem_fd    = -1;
     snprintf(lk->endpoint, sizeof(lk->endpoint), "%s", endpoint ? endpoint : "demo");
 
     if (!endpoint || strcmp(endpoint, "demo") == 0) {
@@ -248,6 +253,64 @@ static int nx4_link_open(nx4_link_t *lk, const char *endpoint) {
 #endif /* !NX4_AGENT_RV32_FREESTANDING */
 
 #ifndef _WIN32
+    /* Local standalone Wi-Fi bridge subprocess: --bridge wifi or --bridge exec:/usr/bin/nx4-wifi */
+    if (strcmp(endpoint, "wifi") == 0 || strncmp(endpoint, "exec:", 5) == 0) {
+        const char *prog = (strcmp(endpoint, "wifi") == 0) ? "/usr/bin/nx4-wifi" : (endpoint + 5);
+        int to_ch[2] = { -1, -1 };
+        int fr_ch[2] = { -1, -1 };
+#ifdef NX4_AGENT_RV32_FREESTANDING
+        if (_sc3(SYS_pipe2, (long)to_ch, 0, 0) < 0) return -1;
+        if (_sc3(SYS_pipe2, (long)fr_ch, 0, 0) < 0) {
+            close(to_ch[0]); close(to_ch[1]);
+            return -1;
+        }
+        long pid = _sc6(SYS_clone, 17, 0, 0, 0, 0, 0);
+#else
+        if (pipe(to_ch) < 0) return -1;
+        if (pipe(fr_ch) < 0) {
+            close(to_ch[0]); close(to_ch[1]);
+            return -1;
+        }
+        long pid = (long)fork();
+#endif
+        if (pid < 0) {
+            close(to_ch[0]); close(to_ch[1]);
+            close(fr_ch[0]); close(fr_ch[1]);
+            return -1;
+        }
+        if (pid == 0) {
+            close(to_ch[1]);
+            close(fr_ch[0]);
+            dup2(to_ch[0], 0);
+            dup2(fr_ch[1], 1);
+            int devnull = open("/dev/null", O_WRONLY);
+            if (devnull >= 0) {
+                dup2(devnull, 2);
+                if (devnull > 2) close(devnull);
+            }
+            if (to_ch[0] > 2) close(to_ch[0]);
+            if (fr_ch[1] > 2) close(fr_ch[1]);
+            char *argv_c[] = { (char *)"nx4-wifi", (char *)"bridge", NULL };
+            char *env_c[]  = { (char *)"PATH=/bin:/sbin:/usr/bin:/usr/sbin", (char *)"HOME=/root", NULL };
+#ifdef NX4_AGENT_RV32_FREESTANDING
+            _sc3(SYS_execve, (long)prog, (long)argv_c, (long)env_c);
+            _sc3(SYS_exit, 127, 0, 0);
+#else
+            execve(prog, argv_c, env_c);
+            _exit(127);
+#endif
+        }
+        close(to_ch[0]);
+        close(fr_ch[1]);
+        lk->kind      = NX4_LINK_EXEC;
+        lk->is_tcp    = 0;
+        lk->fd        = fr_ch[0];
+        lk->tx_fd     = to_ch[1];
+        lk->child_pid = pid;
+        lk->connected = 1;
+        return 0;
+    }
+
     /* Direct NS16550A MMIO transport: mmio://0x10006000 or mmio://0x10006000@115200 */
     if (strncmp(endpoint, "mmio://", 7) == 0) {
         const char *p = endpoint + 7;
@@ -316,6 +379,18 @@ static void nx4_link_close(nx4_link_t *lk) {
                 tcsetattr(lk->fd, TCSANOW, &lk->orig_tio);
             }
             close(lk->fd);
+        } else if (lk->kind == NX4_LINK_EXEC) {
+            if (lk->tx_fd >= 0) { close(lk->tx_fd); lk->tx_fd = -1; }
+            if (lk->fd >= 0)    { close(lk->fd);    lk->fd    = -1; }
+            if (lk->child_pid > 0) {
+#ifdef NX4_AGENT_RV32_FREESTANDING
+                _sc3(SYS_kill, lk->child_pid, 15, 0);
+                uint32_t siginfo[32];
+                memset(siginfo, 0, sizeof(siginfo));
+                _sc6(SYS_waitid, 1, lk->child_pid, (long)siginfo, 4, 0, 0);
+#endif
+                lk->child_pid = -1;
+            }
         } else if (lk->kind == NX4_LINK_MMIO) {
             if (lk->uart_mmio) {
                 munmap((void *)((uintptr_t)lk->uart_mmio & ~(uintptr_t)0xFFF), 4096);
@@ -352,6 +427,8 @@ static int nx4_link_write_all(nx4_link_t *lk, const char *p, size_t rem) {
 #ifndef _WIN32
         if (lk->kind == NX4_LINK_TTY) {
             n = (int)write(lk->fd, p, rem);
+        } else if (lk->kind == NX4_LINK_EXEC) {
+            n = (int)write(lk->tx_fd, p, rem);
         }
 #endif
         if (n <= 0) return -1;
@@ -372,7 +449,7 @@ static void nx4_link_drain_rx(nx4_link_t *lk) {
     lk->rx_pos = 0;
     lk->rx_len = 0;
 #ifndef _WIN32
-    if (lk->connected && lk->kind == NX4_LINK_TTY && lk->fd >= 0) {
+    if (lk->connected && (lk->kind == NX4_LINK_TTY || lk->kind == NX4_LINK_EXEC) && lk->fd >= 0) {
         char tmp[256];
         for (int k = 0; k < 8; k++) {
             if (!nx4_fd_wait_readable(lk->fd, 30)) break;
@@ -409,7 +486,7 @@ static int nx4_link_recv_line_ex(nx4_link_t *lk, char *out, size_t out_sz,
             }
 #endif
 #ifndef _WIN32
-            if (lk->kind == NX4_LINK_TTY) {
+            if (lk->kind == NX4_LINK_TTY || lk->kind == NX4_LINK_EXEC) {
                 if (stdin_abort_fd >= 0 || timeout_ms > 0) {
 #ifdef NX4_AGENT_RV32_FREESTANDING
                     uint32_t t0 = nx4_monotonic_ms();
@@ -421,7 +498,7 @@ static int nx4_link_recv_line_ex(nx4_link_t *lk, char *out, size_t out_sz,
                         if (st > 0) break;
 #ifdef NX4_AGENT_RV32_FREESTANDING
                         uint32_t now_ms = nx4_monotonic_ms();
-                        if (timeout_ms >= 5000 && (uint32_t)(now_ms - last_kick) >= 500u) {
+                        if (lk->kind == NX4_LINK_TTY && timeout_ms >= 5000 && (uint32_t)(now_ms - last_kick) >= 500u) {
                             /* Trigger Linux hvc_write -> hvc_kick() so khvcd never sleeps into backoff */
                             const char ka = '\n';
                             (void)write(lk->fd, &ka, 1);
@@ -474,8 +551,8 @@ static int nx4_link_wait_pong(nx4_link_t *lk, int max_sec, char *pong_out, size_
     int rounds = (max_sec > 0) ? (max_sec * 2) : 2;
     for (int r = 0; r < rounds; r++) {
         nx4_link_send_line(lk, "PING");
-        if (lk->kind == NX4_LINK_TTY) {
-            if (nx4_fd_wait_readable(lk->fd, 500)) {
+        if (lk->kind == NX4_LINK_TTY || lk->kind == NX4_LINK_EXEC) {
+            if (nx4_fd_wait_readable(lk->fd, (lk->kind == NX4_LINK_EXEC) ? 1500 : 500)) {
                 char line[256];
                 if (nx4_link_recv_line(lk, line, sizeof(line)) > 0 && strncmp(line, "PONG", 4) == 0) {
                     if (pong_out && pong_sz > 0) snprintf(pong_out, pong_sz, "%s", line);

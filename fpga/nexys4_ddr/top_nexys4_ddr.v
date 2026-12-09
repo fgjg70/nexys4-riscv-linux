@@ -87,12 +87,25 @@ module top_nexys4_ddr (
   inout  wire        PS2_CLK,           // PS/2 时钟线 (开漏 + 上拉)
   inout  wire        PS2_DATA,          // PS/2 数据线 (开漏 + 上拉)
 
-  // ---- USB-UART 串口 (板载 FT2232HQ，兼容 Linux 8250/NS16550A 驱动) ----
+  // ---- USB-UART 串口 0 (板载 FT2232HQ，兼容 Linux 8250/NS16550A 驱动) ----
   // 注意 Digilent 原理图命名以 FTDI 芯片视角定义:
   //   UART_TXD_IN  = FTDI 发送 -> FPGA 接收 (连 u_soc.uart_rxd)
   //   UART_RXD_OUT = FPGA 发送 -> FTDI 接收 (连 u_soc.uart_txd)
   input  wire        UART_TXD_IN,
   output wire        UART_RXD_OUT,
+
+  // ---- Pmod JD ESP-01 / ESP8266 无线协处理器串口 1 (0x1000_6000, 256B FIFO) ----
+  // 实板线序 (用户实连确认):
+  //   ESP TXD   -> JD1 (H4) -> FPGA 输入 ESP_UART_RXD
+  //   ESP CH_PD -> JD2 (H1) -> FPGA 输出 ESP_CH_PD  (默认高电平使能, ~MCR[1])
+  //   ESP RST   -> JD3 (G1) -> FPGA 输出 ESP_RST_N  (默认高电平运行, ~MCR[0])
+  //   ESP RXD   -> JD9 (G2) -> FPGA 输出 ESP_UART_TXD
+  //   JD4/JD7/JD8/JD10 -> ESP_JD_PU (高阻 + 片内 PULLUP，防止 Vivado 未用脚默认下拉拉低 GPIO0/GPIO2!)
+  input  wire        ESP_UART_RXD,
+  output wire        ESP_UART_TXD,
+  output wire        ESP_CH_PD,
+  output wire        ESP_RST_N,
+  input  wire [3:0]  ESP_JD_PU,
 
   // ---- 板载 microSD 卡槽 (SPI Mode 0 接法) ----
   output wire        SD_RESET,          // 卡槽电源复位控制 (高有效断电，低有效上电)
@@ -503,6 +516,11 @@ module top_nexys4_ddr (
     .ram_err           (ram_err),
     .uart_txd          (UART_RXD_OUT),
     .uart_rxd          (UART_TXD_IN),
+    .uart1_txd         (ESP_UART_TXD),
+    .uart1_rxd         (ESP_UART_RXD),
+    .uart1_dtr_n       (ESP_RST_N),
+    .uart1_rts_n       (ESP_CH_PD),
+    .uart1_aux_in      (ESP_JD_PU),
     .spi_sck           (SD_SCK),
     .spi_mosi          (SD_CMD),
     .spi_miso          (spi_miso),

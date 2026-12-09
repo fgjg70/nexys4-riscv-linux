@@ -107,9 +107,16 @@ module rv32_soc #(
   input  wire [31:0] ram_rdata,
   input  wire        ram_err,
 
-  // ---- NS16550A 串口物理引脚 (PLIC Source 1) ----
+  // ---- NS16550A 串口 0 物理引脚 (0x1000_0000, PLIC Source 1, USB-UART) ----
   output wire        uart_txd,
   input  wire        uart_rxd,
+
+  // ---- NS16550A 串口 1 物理引脚 (0x1000_6000, PLIC Source 6, Pmod JD ESP8266) ----
+  output wire        uart1_txd,
+  input  wire        uart1_rxd,
+  output wire        uart1_dtr_n,        // ~MCR[0]: 复位高 -> ESP RST# (JD3)
+  output wire        uart1_rts_n,        // ~MCR[1]: 复位高 -> ESP CH_PD (JD2)
+  input  wire [3:0]  uart1_aux_in,       // {JD10, JD8, JD7, JD4} 高阻上拉输入监测 (保持 GPIO0/GPIO2 高电平!)
 
   // ---- SPI Mode 0 microSD 卡物理引脚 (PLIC Source 2) ----
   output wire        spi_sck,
@@ -273,6 +280,10 @@ module rv32_soc #(
   wire [31:0] ps2_addr, ps2_wdata, ps2_rdata;
   wire [3:0]  ps2_wstrb;
 
+  wire        uart1_req, uart1_we, uart1_ack;
+  wire [31:0] uart1_addr, uart1_wdata, uart1_rdata;
+  wire [3:0]  uart1_wstrb;
+
   // 1.7 GPIO 软件覆写七段数码管控制边带
   wire [31:0] seg_val;
   wire        seg_sw_en;
@@ -282,7 +293,7 @@ module rv32_soc #(
   // 1.8 全局实时时间 mtime 与各路核内/外设中断汇总线
   wire [63:0] mtime_val;
   wire        irq_sw, irq_timer, irq_ext, irq_sext;
-  wire        uart_irq, spi_irq, vga_irq, cam_irq, ps2_irq;
+  wire        uart_irq, uart1_irq, spi_irq, vga_irq, cam_irq, ps2_irq;
 
   // ==========================================================================
   // 2. 处理器核与虚拟内存 / 缓存子系统例化 (CPU + Sv32 MMU + I$ + D$)
@@ -586,6 +597,13 @@ module rv32_soc #(
     .ps2_wstrb   (ps2_wstrb),
     .ps2_ack     (ps2_ack),
     .ps2_rdata   (ps2_rdata),
+    .uart1_req   (uart1_req),
+    .uart1_we    (uart1_we),
+    .uart1_addr  (uart1_addr),
+    .uart1_wdata (uart1_wdata),
+    .uart1_wstrb (uart1_wstrb),
+    .uart1_ack   (uart1_ack),
+    .uart1_rdata (uart1_rdata),
     .ram_req     (ram_req),
     .ram_we      (ram_we),
     .ram_addr    (ram_addr),
@@ -640,17 +658,17 @@ module rv32_soc #(
     .wstrb    (plic_wstrb),
     .ack      (plic_ack),
     .rdata    (plic_rdata),
-    .irq_src  ({ext_irq_in, ps2_irq, cam_irq, vga_irq, spi_irq, uart_irq}),
+    .irq_src  ({ext_irq_in[1], (ext_irq_in[0] | uart1_irq), ps2_irq, cam_irq, vga_irq, spi_irq, uart_irq}),
     .irq_ext  (irq_ext),
     .irq_sext (irq_sext)
   );
 
   // ==========================================================================
-  // 5. 片上外设子系统 (UART / SPI / VGA / GPIO / PS2 / 7-Seg / OV5640)
+  // 5. 片上外设子系统 (UART0 / UART1 / SPI / VGA / GPIO / PS2 / 7-Seg / OV5640)
   // ==========================================================================
 
-  // 5.1 Slave 3: NS16550A 标准串口 (0x1000_0000, PLIC Source 1, 兼容 Linux 8250 主线驱动)
-  uart_16550 #(.CLK_HZ(CLK_HZ), .BAUD_HZ(BAUD_HZ)) u_uart (
+  // 5.1 Slave 3: NS16550A 标准串口 0 (0x1000_0000, PLIC Source 1, 256B TX + 4KB BRAM RX FIFO)
+  uart_16550 #(.CLK_HZ(CLK_HZ), .BAUD_HZ(BAUD_HZ), .FIFO_AW(8), .RX_FIFO_AW(12)) u_uart (
     .clk           (clk),
     .rst           (rst),
     .req           (uart_req),
@@ -662,9 +680,33 @@ module rv32_soc #(
     .rdata         (uart_rdata),
     .uart_txd      (uart_txd),
     .uart_rxd      (uart_rxd),
+    .dtr_n         (),
+    .rts_n         (),
+    .aux_in        (4'hF),
     .irq_o         (uart_irq),
     .tx_push_pulse (uart_tx_pulse),
     .tx_push_byte  (uart_tx_byte)
+  );
+
+  // 5.1b Slave 10: NS16550A 串口 1 (0x1000_6000, PLIC Source 6, 256B TX + 4KB BRAM RX -> Pmod JD ESP8266)
+  uart_16550 #(.CLK_HZ(CLK_HZ), .BAUD_HZ(BAUD_HZ), .FIFO_AW(8), .RX_FIFO_AW(12)) u_uart1 (
+    .clk           (clk),
+    .rst           (rst),
+    .req           (uart1_req),
+    .we            (uart1_we),
+    .addr          (uart1_addr),
+    .wdata         (uart1_wdata),
+    .wstrb         (uart1_wstrb),
+    .ack           (uart1_ack),
+    .rdata         (uart1_rdata),
+    .uart_txd      (uart1_txd),
+    .uart_rxd      (uart1_rxd),
+    .dtr_n         (uart1_dtr_n),
+    .rts_n         (uart1_rts_n),
+    .aux_in        (uart1_aux_in),
+    .irq_o         (uart1_irq),
+    .tx_push_pulse (),
+    .tx_push_byte  ()
   );
 
   // 5.2 Slave 4: SPI Mode 0 microSD 控制器 (0x1000_1000, PLIC Source 2)

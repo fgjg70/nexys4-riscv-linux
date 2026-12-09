@@ -140,7 +140,8 @@ static int nx4_shell_is_safe_readonly(const char *cmd) {
     }
     static const char *const safe_cmds[] = {
         "uname", "free", "uptime", "ps", "ls", "cat", "pwd", "date",
-        "df", "id", "echo", "head", "tail", "wc", "dmesg", "whoami", NULL
+        "df", "id", "echo", "head", "tail", "wc", "dmesg", "whoami",
+        "ifconfig", "ping", NULL
     };
     for (int i = 0; safe_cmds[i]; i++) {
         size_t n = strlen(safe_cmds[i]);
@@ -148,6 +149,10 @@ static int nx4_shell_is_safe_readonly(const char *cmd) {
             (cmd[n] == 0 || cmd[n] == ' ' || cmd[n] == '\t')) {
             return 1;
         }
+    }
+    if (strcmp(cmd, "wifi status") == 0 || strcmp(cmd, "wifi scan") == 0 ||
+        strcmp(cmd, "wifi check") == 0 || strcmp(cmd, "wifi ifconfig") == 0) {
+        return 1;
     }
     return 0;
 }

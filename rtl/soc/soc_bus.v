@@ -158,6 +158,15 @@ module soc_bus (
   input  wire        ps2_ack,
   input  wire [31:0] ps2_rdata,
 
+  // ---- Slave 10: NS16550A UART1 / Pmod JD ESP8266 无线协处理器 (0x1000_6000 .. 0x1000_6FFF, PLIC Src 6) ----
+  output wire        uart1_req,
+  output wire        uart1_we,
+  output wire [31:0] uart1_addr,
+  output wire [31:0] uart1_wdata,
+  output wire [3:0]  uart1_wstrb,
+  input  wire        uart1_ack,
+  input  wire [31:0] uart1_rdata,
+
   // ---- Slave 9: 统一主存 (0x8000_0000 .. 0x87FF_FFFF, 128 MB DDR2 / 仿真 RAM) ----
   output wire        ram_req,
   output wire        ram_we,
@@ -208,6 +217,7 @@ module soc_bus (
   wire sel_cam   = (bus_addr[31:12] == 20'h10003);        // 0x1000_3000 .. 0x1000_3FFF
   wire sel_gpio  = (bus_addr[31:12] == 20'h10004);        // 0x1000_4000 .. 0x1000_4FFF
   wire sel_ps2   = (bus_addr[31:12] == 20'h10005);        // 0x1000_5000 .. 0x1000_5FFF
+  wire sel_uart1 = (bus_addr[31:12] == 20'h10006);        // 0x1000_6000 .. 0x1000_6FFF (Pmod JD ESP8266)
   wire sel_ram   = ((bus_addr & `SOC_RAM_MASK) == `SOC_RAM_BASE);
 
   // 两类总线级非法访问:
@@ -216,7 +226,7 @@ module soc_bus (
   wire rom_wr_err = bus_req && sel_rom && bus_we;
   wire unmapped   = bus_req && !(sel_rom || sel_clint || sel_plic ||
                                  sel_uart || sel_spi || sel_vga || sel_cam ||
-                                 sel_gpio || sel_ps2 || sel_ram);
+                                 sel_gpio || sel_ps2 || sel_uart1 || sel_ram);
 
   // ==========================================================================
   // 3. 从设备请求路由与广播扇出
@@ -274,6 +284,12 @@ module soc_bus (
   assign ps2_wdata   = bus_wdata;
   assign ps2_wstrb   = bus_wstrb;
 
+  assign uart1_req   = bus_req && sel_uart1;
+  assign uart1_we    = bus_we;
+  assign uart1_addr  = bus_addr;
+  assign uart1_wdata = bus_wdata;
+  assign uart1_wstrb = bus_wstrb;
+
   assign ram_req     = bus_req && sel_ram;
   assign ram_we      = bus_we;
   assign ram_addr    = bus_addr;
@@ -298,7 +314,7 @@ module soc_bus (
   //   - bus_rdata : 根据实际拉高 ack 的从设备选择读回字 (非法访问返回 32'd0)；
   //   - bus_err   : 内部非法地址/只读 ROM 写错，或主存从设备返回的物理错误。
   wire        bus_ack   = rom_ack | clint_ack | plic_ack | uart_ack |
-                          spi_ack | vga_ack | cam_ack | gpio_ack | ps2_ack | ram_ack | err_ack_r;
+                          spi_ack | vga_ack | cam_ack | gpio_ack | ps2_ack | uart1_ack | ram_ack | err_ack_r;
   wire [31:0] bus_rdata = rom_ack   ? rom_rdata   :
                           clint_ack ? clint_rdata :
                           plic_ack  ? plic_rdata  :
@@ -308,6 +324,7 @@ module soc_bus (
                           cam_ack   ? cam_rdata   :
                           gpio_ack  ? gpio_rdata  :
                           ps2_ack   ? ps2_rdata   :
+                          uart1_ack ? uart1_rdata :
                           ram_ack   ? ram_rdata   : 32'd0;
   wire        bus_err   = err_ack_r || (ram_ack && ram_err);
 

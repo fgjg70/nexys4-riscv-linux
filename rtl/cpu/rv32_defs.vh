@@ -321,6 +321,7 @@
 `define SOC_CAM_BASE      32'h1000_3000
 `define SOC_GPIO_BASE     32'h1000_4000
 `define SOC_PS2_BASE      32'h1000_5000
+`define SOC_UART1_BASE    32'h1000_6000
 `define SOC_RAM_BASE      32'h8000_0000
 `define SOC_RAM_MASK      32'hF800_0000  // 高 5 位掩码匹配 0x8000_0000 .. 0x87FF_FFFF (128 MB)
 

@@ -20,8 +20,10 @@
 typedef long off_t;
 
 /* ---- Linux RV32 asm-generic syscall numbers ---- */
+#define SYS_getcwd   17
 #define SYS_dup3     24
 #define SYS_ioctl    29
+#define SYS_chdir    49
 #define SYS_openat   56
 #define SYS_close    57
 #define SYS_pipe2    59
@@ -97,6 +99,13 @@ static int open(const char *path, int flags, ...) {
 }
 
 static int close(int fd) { return (int)_sc3(SYS_close, fd, 0, 0); }
+
+static int chdir(const char *path) { return (int)_sc3(SYS_chdir, (long)path, 0, 0); }
+
+static char *getcwd(char *buf, size_t sz) {
+    long r = _sc3(SYS_getcwd, (long)buf, (long)sz, 0);
+    return (r > 0) ? buf : NULL;
+}
 
 static long read(int fd, void *buf, size_t n) {
     for (;;) {

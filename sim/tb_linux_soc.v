@@ -75,6 +75,11 @@ module tb_linux_soc;
     .ram_err           (ram_err),
     .uart_txd          (uart_txd),
     .uart_rxd          (1'b1),
+    .uart1_txd         (),
+    .uart1_rxd         (1'b1),
+    .uart1_dtr_n       (),
+    .uart1_rts_n       (),
+    .uart1_aux_in      (4'hF),
     .spi_sck           (spi_sck),
     .spi_mosi          (spi_mosi),
     .spi_miso          (spi_mosi),   // SPI 环回供软件端到端自检
