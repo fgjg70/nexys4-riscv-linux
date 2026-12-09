@@ -191,26 +191,31 @@ module uart_16550 #(
   // LSR: [7]=0, [6]=TEMT(全空), [5]=THRE(TX FIFO 空), [4:2]=BI/FE/PE(0), [1]=OE, [0]=DR(RX 非空)
   wire [7:0] lsr_val = {1'b0, (tx_empty && !tx_busy), tx_empty, 3'b000, lsr_oe, !rx_empty};
 
-  // reg-shift = 2 地址解码：+0x00..+0x1C 为标准 8 个 NS16550A 槽位；+0x20/+0x24 为扩展只读状态/能力字
-  wire       ext_reg = addr[5];
-  wire [2:0] reg_sel = addr[4:2];
-  wire       do_req  = req && !ack;
+  // reg-shift = 2 地址解码：对 soc_bus 输入加 1 拍寄存隔离，彻底切断 dcache->soc_bus->UART BRAM 时序路径
+  reg        req_q;
+  reg        we_q;
+  reg [3:0]  addr_q;  // {addr[5], addr[4:2]}
+  reg [7:0]  wdata_q;
+  wire       bus_fire = req && !ack && !req_q;
+  wire       do_req   = req_q;
+  wire       ext_reg  = addr_q[3];
+  wire [2:0] reg_sel  = addr_q[2:0];
 
   // --------------------------------------------------------------------------
-  // CPU 读写事件与 FIFO 并发动作解码
+  // CPU 读写事件与 FIFO 并发动作解码 (全部源自本地 FF，零跨模块组合路径!)
   // --------------------------------------------------------------------------
-  // 所有入队/出队信号在时钟上升沿前统一组合解码，以便在主 always 块中无冲突处理并发 push+pop
-  wire cpu_tx_push  = do_req && we  && !ext_reg && !dlab && (reg_sel == 3'd0) && !tx_full;   // 写 THR 且未满
-  wire cpu_rx_pop   = do_req && !we && !ext_reg && !dlab && (reg_sel == 3'd0) && !rx_empty;  // 读 RBR 且非空
-  wire cpu_tx_clear = do_req && we  && !ext_reg && (reg_sel == 3'd2) && wdata[2];            // 写 FCR[2] 清 TX FIFO
-  wire cpu_rx_clear = do_req && we  && !ext_reg && (reg_sel == 3'd2) && wdata[1];            // 写 FCR[1] 清 RX FIFO
-  wire cpu_iir_read = do_req && !we && !ext_reg && (reg_sel == 3'd2);                        // 读 IIR (可能清 thre_ip)
-  wire cpu_lsr_read = do_req && !we && !ext_reg && (reg_sel == 3'd5);                        // 读 LSR (清 lsr_oe)
-  wire cpu_ier_wr   = do_req && we  && !ext_reg && !dlab && (reg_sel == 3'd1);               // 写 IER (检测 IER[1] 上升沿)
+  wire cpu_tx_push  = do_req && we_q  && !ext_reg && !dlab && (reg_sel == 3'd0) && !tx_full;   // 写 THR 且未满
+  wire cpu_rx_pop   = do_req && !we_q && !ext_reg && !dlab && (reg_sel == 3'd0) && !rx_empty;  // 读 RBR 且非空
+  wire cpu_tx_clear = do_req && we_q  && !ext_reg && (reg_sel == 3'd2) && wdata_q[2];          // 写 FCR[2] 清 TX FIFO
+  wire cpu_rx_clear = do_req && we_q  && !ext_reg && (reg_sel == 3'd2) && wdata_q[1];          // 写 FCR[1] 清 RX FIFO
+  wire cpu_iir_read = do_req && !we_q && !ext_reg && (reg_sel == 3'd2);                        // 读 IIR (可能清 thre_ip)
+  wire cpu_lsr_read = do_req && !we_q && !ext_reg && (reg_sel == 3'd5);                        // 读 LSR (清 lsr_oe)
+  wire cpu_ier_wr   = do_req && we_q  && !ext_reg && !dlab && (reg_sel == 3'd1);               // 写 IER (检测 IER[1] 上升沿)
 
   wire tx_pop_now   = !tx_busy && !tx_empty && !cpu_tx_clear;      // 移位器空闲且 TX FIFO 有数据
   wire rx_push_now  = rx_done_pulse && !rx_full && !cpu_rx_clear;  // 收到完整字节且 RX FIFO 未满
   wire rx_ovf_now   = rx_done_pulse &&  rx_full && !cpu_rx_clear;  // 收到完整字节但 RX FIFO 已满 -> OE
+  wire rx_byp_hit   = rx_push_now && (cpu_rx_pop ? (rx_cnt == RX_ONE) : rx_empty);
 
   // --------------------------------------------------------------------------
   // 独立无复位同步存储体：TX=分布式 LUTRAM，RX=单块硬核 BRAM (SDP FWFT 预取)
@@ -219,7 +224,7 @@ module uart_16550 #(
                                    : cpu_rx_pop   ? (rx_head + RX_PTR_ONE)
                                    :                rx_head;
   always @(posedge clk) begin
-    if (!rst && !cpu_tx_clear && cpu_tx_push) tx_fifo[tx_tail] <= wdata[7:0];
+    if (!rst && !cpu_tx_clear && cpu_tx_push) tx_fifo[tx_tail] <= wdata_q;
     if (!rst && !cpu_rx_clear && rx_push_now) rx_fifo[rx_tail] <= rx_done_byte;
     rx_bram_q <= rx_fifo[rx_rd_addr];
   end
@@ -229,6 +234,10 @@ module uart_16550 #(
   // --------------------------------------------------------------------------
   always @(posedge clk or posedge rst) begin
     if (rst) begin
+      req_q         <= 1'b0;
+      we_q          <= 1'b0;
+      addr_q        <= 4'd0;
+      wdata_q       <= 8'd0;
       ack           <= 1'b0;
       rdata         <= 32'd0;
       ier           <= 8'd0;
@@ -266,10 +275,16 @@ module uart_16550 #(
       tx_push_byte  <= 8'd0;
     end
     else begin
+      req_q         <= bus_fire;
+      if (bus_fire) begin
+        we_q        <= we;
+        addr_q      <= addr[5:2];
+        wdata_q     <= wdata[7:0];
+      end
       ack           <= do_req;
       // 仿真观测边带：将每次合法的 THR 写入延迟 1 拍以脉冲方式抛出供 TB 直接打印字符
       tx_push_pulse <= cpu_tx_push;
-      if (cpu_tx_push) tx_push_byte <= wdata[7:0];
+      if (cpu_tx_push) tx_push_byte <= wdata_q;
 
       // ---- 1. LSR[1] Overrun Error (OE) 标志维护 ----
       // RX FIFO 满时仍有新字节到达则置位 OE；软件读 LSR 后清除 (溢出优先于同拍读清)
@@ -286,7 +301,7 @@ module uart_16550 #(
       //   (b) TX FIFO 恰好从 1 字节出队变为 0 字节的变空边沿 (tx_pop_now && tx_cnt==1)；
       //   (c) TX FIFO 已空状态下软件将 IER[1] 由 0 写 1 (匹配 Linux serial8250_start_tx 契约)。
       else if (cpu_tx_clear || (tx_pop_now && (tx_cnt == FIFO_ONE)) ||
-               (cpu_ier_wr && wdata[1] && !ier[1] && tx_empty)) begin
+               (cpu_ier_wr && wdata_q[1] && !ier[1] && tx_empty)) begin
         thre_ip <= 1'b1;
       end
       // 优先级 3: CPU 读 IIR 且本次返回的是 THRE (0xC2，注意须确保未被更高优先级 rx_irq_req 遮蔽)
@@ -297,17 +312,17 @@ module uart_16550 #(
 
       // ---- 3. CPU 寄存器读写响应 ----
       if (do_req) begin
-        if (we) begin
+        if (we_q) begin
           rdata <= 32'd0;
           if (!ext_reg) begin
             case (reg_sel)
-              3'd0: if (dlab) dll <= wdata[7:0];              // DLAB=0 时写 THR 由 TX FIFO 逻辑接管
-              3'd1: if (dlab) dlm <= wdata[7:0];
-                    else      ier <= {4'd0, wdata[3:0]};      // NS16550A IER 高 4 位恒为 0
+              3'd0: if (dlab) dll <= wdata_q;                 // DLAB=0 时写 THR 由 TX FIFO 逻辑接管
+              3'd1: if (dlab) dlm <= wdata_q;
+                    else      ier <= {4'd0, wdata_q[3:0]};    // NS16550A IER 高 4 位恒为 0
               3'd2: ;                                         // FCR 清空位已由 cpu_tx_clear/cpu_rx_clear 解码
-              3'd3: lcr <= wdata[7:0];
-              3'd4: mcr <= wdata[7:0];
-              3'd7: scr <= wdata[7:0];
+              3'd3: lcr <= wdata_q;
+              3'd4: mcr <= wdata_q;
+              3'd7: scr <= wdata_q;
               default: ;
             endcase
           end
@@ -428,13 +443,10 @@ module uart_16550 #(
         rx_byp_vld  <= 1'b0;
       end
       else begin
-        if (rx_push_now && (rx_rd_addr == rx_tail)) begin
-          rx_byp_vld  <= 1'b1;
+        if (rx_push_now) begin
           rx_byp_data <= rx_done_byte;
         end
-        else if (cpu_rx_pop) begin
-          rx_byp_vld  <= 1'b0;
-        end
+        rx_byp_vld <= rx_byp_hit;
         if (rx_push_now) begin
           rx_tail <= rx_tail + RX_PTR_ONE;
         end
