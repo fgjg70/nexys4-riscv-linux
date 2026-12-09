@@ -61,15 +61,31 @@ static uint16_t *const g_fb = g_host_fb;
 #define SPLASH_KERN_ADDR  0x80400000u
 #define SPLASH_KERN_CRC32 0x8a3ce958u
 
+#ifndef SPLASH_CPIO_LBA
 #define SPLASH_CPIO_LBA   51200u
+#endif
+#ifndef SPLASH_CPIO_BYTES
 #define SPLASH_CPIO_BYTES 409128u
+#endif
+#ifndef SPLASH_CPIO_ADDR
 #define SPLASH_CPIO_ADDR  0x81800000u
+#endif
+#ifndef SPLASH_CPIO_CRC32
 #define SPLASH_CPIO_CRC32 0x1093cb2au
+#endif
 
+#ifndef SPLASH_DTB_LBA
 #define SPLASH_DTB_LBA    52032u
+#endif
+#ifndef SPLASH_DTB_BYTES
 #define SPLASH_DTB_BYTES  3282u
+#endif
+#ifndef SPLASH_DTB_ADDR
 #define SPLASH_DTB_ADDR   0x82200000u
+#endif
+#ifndef SPLASH_DTB_CRC32
 #define SPLASH_DTB_CRC32  0xcde9fb14u
+#endif
 #endif
 
 /* 4x4 ordered Bayer matrix (0..15) tuned for Nexys 4 DDR 12-bit RGB444 DAC */
