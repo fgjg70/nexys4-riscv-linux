@@ -2,129 +2,204 @@
 `include "rv32_defs.vh"
 
 // ============================================================================
-// uart_16550.v — 标准 NS16550A 兼容串口 (32-bit 对齐 reg-shift=2, 纯 Verilog-2001)
+// 模块名称 : uart_16550 (标准 NS16550A 兼容异步串口控制器)
+// 编码规范 : 纯 Verilog-2001/2005 (零厂商原语，兼容 Vivado 综合与 Icarus 仿真)
 // ----------------------------------------------------------------------------
-// Round 1 审计加固 (完全对齐 Linux serial8250 驱动规范):
-//   - 实现标准 thre_ip 锁存: 读 IIR 返回 THRE(0xC2) 或写 THR 时自动清中断，杜绝 THRE 风暴；
-//   - 新增 LSR[1] Overrun Error (OE) 标志 (RX FIFO 满溢出置位，读 LSR 清除)；
-//   - 外部 rx_s1/rx_s2 标注 (* ASYNC_REG = "TRUE" *)；
-//   - 收发位周期计数器收敛为 21-bit，消除 32-bit ROM 综合告警并节省逻辑面积。
+// 【模块定位】
+//   挂接于 soc_bus 的 0x1000_0000 .. 0x1000_0FFF 地址窗口，中断输出接入 PLIC
+//   Source 1，直接驱动 Nexys 4 DDR 板载 FT2232HQ USB-UART 桥 (115200 8N1)。
+//   按 reg-shift = 2 (32-bit 字对齐) 布局，零补丁兼容 OpenSBI 与 Linux 主线
+//   drivers/tty/serial/8250/8250_of.c (设备树: compatible = "ns16550a"; reg-shift = <2>;)。
+//
+// 【寄存器映射 (基址 0x1000_0000，reg_sel = addr[4:2]，低 8 位有效)】
+//   +0x00 (sel=0) : DLAB=0 读=RBR (弹出 RX FIFO), 写=THR (压入 TX FIFO)
+//                   DLAB=1 读写=DLL (波特率分频低 8 位)
+//   +0x04 (sel=1) : DLAB=0 读写=IER ([0]=RX 数据可用使能, [1]=THRE 空中断使能)
+//                   DLAB=1 读写=DLM (波特率分频高 8 位)
+//   +0x08 (sel=2) : 读=IIR (0xC4=RX 可用, 0xC2=THRE 空, 0xC1=无中断; bit[7:6]=11 表示 16550A FIFO)
+//                   写=FCR ([1]=清空 RX FIFO, [2]=清空 TX FIFO)
+//   +0x0C (sel=3) : LCR (复位 0x03=8N1; [7]=DLAB 分频锁存切换位)
+//   +0x10 (sel=4) : MCR ([4]=LOOP 内部环回，将 uart_txd 内部回连至 RX 供驱动自检)
+//   +0x14 (sel=5) : LSR (RO: [6]=TEMT 彻底发完, [5]=THRE TX FIFO 空, [1]=OE 接收溢出[读清], [0]=DR RX 非空)
+//   +0x18 (sel=6) : MSR (RO: 固定返回 0xB0 = DCD/DSR/CTS 就绪，防止流控挂死)
+//   +0x1C (sel=7) : SCR (R/W: 8-bit 暂存器，供 Linux 8250 驱动识别 16550A 芯片类型)
+//
+// 【核心机制与设计指标】
+//   1. 16x 波特率分频 + 高精度中心点采样 RX 状态机：
+//      完全遵循 NS16550A 的 16x 除数语义：Baud = CLK_HZ / (16 * {DLM, DLL})，
+//      故每比特周期 bit_cycles = {DLM, DLL} * 16 (未编程 DLM/DLL 时默认用 CLK_HZ/BAUD_HZ)。
+//      RX 侧不采用粗糙的 16 倍子时钟分频器，而是直接用 21-bit 系统时钟计数器在
+//      检测到同步后起始位低电平 (rx_s2==0) 时等待 1.5*bit_cycles 精准对准 Bit 0 中心，
+//      随后每 bit_cycles (重载 bit_reload = bit_cycles - 1) 依次采样 Bit 0..7 (LSB-first)
+//      并在 Stop 位中心产生 rx_done_pulse，采样相位误差 < 1 个系统时钟周期 (10 ns @ 100 MHz)。
+//   2. 防 Linux 8250 中断风暴的 thre_ip 边沿锁存机制 (最易踩坑点！)：
+//      若简单把 THRE 中断写成电平式 (ier[1] && tx_empty)，当 Linux 8250 驱动无新字节可发、
+//      仅通过读 IIR 确认中断后退出 ISR 时，irq_o 仍持续为高，将引发 PLIC 死循环中断风暴。
+//      本模块实现标准 NS16550A 的 thre_ip 锁存器：仅在“复位 / TX 清空 / TX FIFO 最后 1 字节
+//      出队变空瞬间 / TX 已空时软件置位 IER[1] 上升沿”置 1，并在“写 THR”或“读 IIR 且返回
+//      THRE (0xC2，未被更高优先级的 RX 遮蔽)”时自动清 0，彻底消除中断风暴。
+//   3. 16 字节 TX / RX 环形 FIFO：支持同拍并发推入/弹出；21-bit 计数器收敛消除 32-bit 冗余；
+//      RX 物理输入经两级 (* ASYNC_REG = "TRUE" *) 同步器消除跨时钟域亚稳态。
+//
+// 【串口帧与 RX 中心点采样时序图 (8N1, LSB-first)】
+//   uart_rxd : ~~~~\_____[ D0 ][ D1 ][ D2 ][ D3 ][ D4 ][ D5 ][ D6 ][ D7 ][STOP]~~~~
+//                   ^        ^     ^     ^     ^     ^     ^     ^     ^     ^
+//                rx_s2==0  +1.5T  +1T   +1T   +1T   +1T   +1T   +1T   +1T   +1T
+//                触发接收  采D0   采D1  采D2  采D3  采D4  采D5  采D6  采D7  发 rx_done_pulse
+//                (T = bit_cycles = (div_reg==0) ? CLK_HZ/BAUD_HZ : div_reg * 16)
+//
+// 【时序与握手契约】
+//   - 标准 soc_bus 单拍 req/ack 握手 (do_req = req && !ack)，读写均固定 1 拍响应。
+//   - 中断输出 irq_o 为高电平有效 (接 PLIC Source 1)，优先级：RX Data Available > THRE。
+//   - 高有效异步复位 (posedge rst)：uart_txd 复位为 1 (空闲高电平)，thre_ip 复位为 1。
 // ============================================================================
 
 module uart_16550 #(
-  parameter CLK_HZ  = 50_000_000,
-  parameter BAUD_HZ = 115_200
+  parameter CLK_HZ  = 50_000_000,   // 系统主时钟频率 (实板 rv32_soc 传入 100_000_000)
+  parameter BAUD_HZ = 115_200       // 默认上电波特率 (DLM=DLL=0 时生效；仿真可调高加速)
 )(
-  input  wire        clk,
-  input  wire        rst,
+  // ---- 全局时钟与复位 (sys_clk 域) ----
+  input  wire        clk,           // 系统主时钟
+  input  wire        rst,           // 高有效异步复位
 
-  input  wire        req,
-  input  wire        we,
-  input  wire [31:0] addr,
-  input  wire [31:0] wdata,
-  input  wire [3:0]  wstrb,
-  output reg         ack,
-  output reg  [31:0] rdata,
+  // ---- soc_bus 32-bit 从设备握手接口 (单拍应答) ----
+  input  wire        req,           // 事务请求有效 (由 soc_bus 译码 0x1000_0xxx)
+  input  wire        we,            // 写使能 (1=写，0=读)
+  input  wire [31:0] addr,          // 字节地址 (内部按 reg-shift=2 取 addr[4:2])
+  input  wire [31:0] wdata,         // 32 位写数据 (仅低 8 位有效)
+  input  wire [3:0]  wstrb,         // 4 位字节写使能
+  output reg         ack,           // 事务完成应答 (单拍高脉冲)
+  output reg  [31:0] rdata,         // 32 位读出数据 (有效字节位于 [7:0]，高 24 位补 0)
 
-  output reg         uart_txd,
-  input  wire        uart_rxd,
-  output wire        irq_o,
+  // ---- 物理串口引脚与中断输出 ----
+  output reg         uart_txd,      // 串行发送脚 (空闲=1，起始位=0，8N1)
+  input  wire        uart_rxd,      // 串行接收脚 (异步外部输入，内部经 2-FF 同步)
+  output wire        irq_o,         // 高电平有效中断请求 (接 PLIC Source 1)
 
-  // 仿真观测辅助输出 (与软件无关，不影响综合)
-  output reg         tx_push_pulse,
-  output reg  [7:0]  tx_push_byte
+  // ---- 仿真观测辅助输出 (仅用于 Testbench 零延迟抓取控制台打印，不影响综合功能) ----
+  output reg         tx_push_pulse, // CPU 向 THR 写入 1 字节的当拍延迟一拍单周期脉冲
+  output reg  [7:0]  tx_push_byte   // 与 tx_push_pulse 对齐的发送字节内容
 );
 
+  // 未编程 DLL/DLM 时使用的默认单比特系统时钟周期数 (100 MHz / 115200 ≈ 868)
   localparam [20:0] DEFAULT_BIT_CYCLES = (CLK_HZ / BAUD_HZ);
 
-  // 控制/状态寄存器
-  reg [7:0] ier;
-  reg [7:0] lcr;
-  reg [7:0] mcr;
-  reg [7:0] scr;
-  reg [7:0] dll;
-  reg [7:0] dlm;
-  reg       thre_ip;    // 标准 NS16550A THRE 中断挂起锁存
-  reg       lsr_oe;     // LSR[1] RX Overrun Error (读 LSR 清零)
+  // --------------------------------------------------------------------------
+  // NS16550A 架构控制/状态寄存器
+  // --------------------------------------------------------------------------
+  reg [7:0] ier;        // Interrupt Enable Register (+0x04, DLAB=0): [0]=ERBFI, [1]=ETBEI
+  reg [7:0] lcr;        // Line Control Register     (+0x0C): 复位 8'h03 (8N1), [7]=DLAB
+  reg [7:0] mcr;        // Modem Control Register    (+0x10): [4]=LOOP 内部环回
+  reg [7:0] scr;        // Scratchpad Register       (+0x1C): 8-bit 通用暂存
+  reg [7:0] dll;        // Divisor Latch Low         (+0x00, DLAB=1)
+  reg [7:0] dlm;        // Divisor Latch High        (+0x04, DLAB=1)
+  reg       thre_ip;    // 标准 NS16550A THRE 边沿触发式中断挂起锁存 (防 8250 中断风暴)
+  reg       lsr_oe;     // LSR[1] RX Overrun Error (RX FIFO 满溢出置位，读 LSR 清零)
 
-  wire dlab     = lcr[7];
-  wire loop_en  = mcr[4];
+  wire dlab     = lcr[7];  // 1 = 偏移 +0x00/+0x04 切换为分频锁存器 DLL/DLM
+  wire loop_en  = mcr[4];  // 1 = 将 uart_txd 内部环回至 RX 同步器输入
 
-  // 16 字节 TX / RX FIFO
+  // --------------------------------------------------------------------------
+  // 16 字节 TX / RX 环形 FIFO (深度 16，计数器 5-bit 精确表示 0..16)
+  // --------------------------------------------------------------------------
+  // 资源说明：在主 always 块内带复位，Vivado 综合为 128-bit 小型 FF 阵列，
+  // 面积开销极小 (Artix-7 100T 拥有 >126,000 个 FF)，且保证复位后内容完全确定。
   reg [7:0] tx_fifo [0:15];
-  reg [3:0] tx_head, tx_tail;
-  reg [4:0] tx_cnt;
+  reg [3:0] tx_head, tx_tail;  // tx_head=出队指针(送移位器), tx_tail=入队指针(CPU 写 THR)
+  reg [4:0] tx_cnt;            // TX FIFO 当前有效字节数 (0..16)
 
   reg [7:0] rx_fifo [0:15];
-  reg [3:0] rx_head, rx_tail;
-  reg [4:0] rx_cnt;
+  reg [3:0] rx_head, rx_tail;  // rx_head=出队指针(CPU 读 RBR), rx_tail=入队指针(RX 移位完成)
+  reg [4:0] rx_cnt;            // RX FIFO 当前有效字节数 (0..16)
 
   wire tx_empty = (tx_cnt == 5'd0);
   wire tx_full  = (tx_cnt == 5'd16);
   wire rx_empty = (rx_cnt == 5'd0);
   wire rx_full  = (rx_cnt == 5'd16);
 
-  // 波特率分频: 最大 65535 * 16 = 1,048,560 < 2^20，21-bit 留足 1.5 倍采样余量
+  // --------------------------------------------------------------------------
+  // 16x 波特率分频换算逻辑 (21-bit 防溢出设计)
+  // --------------------------------------------------------------------------
+  // 为什么位宽精确选 21-bit？
+  //   标准 NS16550A 16-bit 分频寄存器最大值为 65535，乘以 16x 得 1,048,560 < 2^20；
+  //   但在 RX 接收启动时需要计算 1.5 * bit_cycles (最大 1,572,840 < 2^21)，
+  //   因此 21-bit 既杜绝 1.5 倍加法溢出，又比 32-bit 节省比较器进位链与综合面积。
   wire [15:0] div_reg    = {dlm, dll};
   wire [20:0] bit_cycles = (div_reg == 16'd0) ? DEFAULT_BIT_CYCLES
                          : {1'b0, div_reg, 4'b0000};
   wire [20:0] bit_reload = (bit_cycles > 21'd1) ? (bit_cycles - 21'd1) : 21'd0;
 
-  // ---- TX 移位器 ----
-  reg        tx_busy;
-  reg [9:0]  tx_sh;
-  reg [3:0]  tx_bits;
-  reg [20:0] tx_cnt_cyc;
+  // --------------------------------------------------------------------------
+  // TX 串行移位器状态寄存器
+  // --------------------------------------------------------------------------
+  reg        tx_busy;     // 1 = 正在发送一帧 (1 起始 + 8 数据 + 1 停止 = 10 bit)
+  reg [9:0]  tx_sh;       // 10 位移位寄存器: {stop(1), data[7:0], start(0)}，逐位右移
+  reg [3:0]  tx_bits;     // 剩余待发送位数 (10 递减至 1)
+  reg [20:0] tx_cnt_cyc;  // 单比特周期倒计时器
 
-  // ---- RX 移位器 (2 级 ASYNC_REG 同步 + 支持 MCR[4] 内部环回) ----
+  // --------------------------------------------------------------------------
+  // RX 移位器与跨时钟域输入同步器 (支持 MCR[4] 内部环回)
+  // --------------------------------------------------------------------------
   wire rxd_mux = loop_en ? uart_txd : uart_rxd;
+  // ASYNC_REG 属性强制 Vivado 将两级同步触发器紧邻布置在同一 Slice 内，最大化 MTBF
   (* ASYNC_REG = "TRUE" *) reg rx_s1;
   (* ASYNC_REG = "TRUE" *) reg rx_s2;
-  reg        rx_busy;
-  reg [3:0]  rx_bits;
-  reg [7:0]  rx_sh;
-  reg [20:0] rx_cnt_cyc;
-  reg        rx_done_pulse;
-  reg [7:0]  rx_done_byte;
+  reg        rx_busy;        // 1 = 已检测到起始位，正在按中心点采样一帧
+  reg [3:0]  rx_bits;        // 已采样数据位数 (0..7 采数据位，8 时采停止位中心结束)
+  reg [7:0]  rx_sh;          // 接收移位缓冲 (右移实现 LSB-first)
+  reg [20:0] rx_cnt_cyc;     // 采样点倒计时器 (首次装 1.5*bit_cycles，后续装 bit_reload)
+  reg        rx_done_pulse;  // 一帧接收完成单拍脉冲，触发写入 RX FIFO 或置位 OE
+  reg [7:0]  rx_done_byte;   // 锁存待入队的 8 位接收字节
 
-  // 中断逻辑 (优先级: RX Data Available > THRE)
-  wire rx_irq_req = ier[0] && !rx_empty;
-  wire tx_irq_req = ier[1] && thre_ip && tx_empty;
+  // --------------------------------------------------------------------------
+  // 中断仲裁与 IIR / LSR 实时状态拼装 (严格优先级：RX Data Available > THRE)
+  // --------------------------------------------------------------------------
+  wire rx_irq_req = ier[0] && !rx_empty;               // 电平条件：允许 RX 中断且 FIFO 非空
+  wire tx_irq_req = ier[1] && thre_ip && tx_empty;     // 受 thre_ip 门控，防止读 IIR 后风暴
   assign irq_o    = rx_irq_req || tx_irq_req;
 
-  wire [7:0] iir_val = rx_irq_req ? 8'hC4    // FIFOs enabled + Received Data Available
-                     : tx_irq_req ? 8'hC2    // FIFOs enabled + THR Empty
+  // IIR[7:6]=2'b11 固定声明 FIFO 已使能 (NS16550A 标识)；bit[0]=0 表示有挂起中断
+  wire [7:0] iir_val = rx_irq_req ? 8'hC4    // FIFOs enabled + Received Data Available (优先级高)
+                     : tx_irq_req ? 8'hC2    // FIFOs enabled + THR Empty (优先级次之)
                      :              8'hC1;   // FIFOs enabled + No interrupt pending
+  // LSR: [7]=0, [6]=TEMT(全空), [5]=THRE(TX FIFO 空), [4:2]=BI/FE/PE(0), [1]=OE, [0]=DR(RX 非空)
   wire [7:0] lsr_val = {1'b0, (tx_empty && !tx_busy), tx_empty, 3'b000, lsr_oe, !rx_empty};
 
+  // reg-shift = 2 地址解码：32-bit 步长对应 8 个 NS16550A 寄存器槽 (+0x00 .. +0x1C)
   wire [2:0] reg_sel = addr[4:2];
   wire       do_req  = req && !ack;
 
-  // 读写事件解码
-  wire cpu_tx_push  = do_req && we  && !dlab && (reg_sel == 3'd0) && !tx_full;
-  wire cpu_rx_pop   = do_req && !we && !dlab && (reg_sel == 3'd0) && !rx_empty;
-  wire cpu_tx_clear = do_req && we  && (reg_sel == 3'd2) && wdata[2];
-  wire cpu_rx_clear = do_req && we  && (reg_sel == 3'd2) && wdata[1];
-  wire cpu_iir_read = do_req && !we && (reg_sel == 3'd2);
-  wire cpu_lsr_read = do_req && !we && (reg_sel == 3'd5);
-  wire cpu_ier_wr   = do_req && we  && !dlab && (reg_sel == 3'd1);
+  // --------------------------------------------------------------------------
+  // CPU 读写事件与 FIFO 并发动作解码
+  // --------------------------------------------------------------------------
+  // 所有入队/出队信号在时钟上升沿前统一组合解码，以便在主 always 块中无冲突处理并发 push+pop
+  wire cpu_tx_push  = do_req && we  && !dlab && (reg_sel == 3'd0) && !tx_full;   // 写 THR 且未满
+  wire cpu_rx_pop   = do_req && !we && !dlab && (reg_sel == 3'd0) && !rx_empty;  // 读 RBR 且非空
+  wire cpu_tx_clear = do_req && we  && (reg_sel == 3'd2) && wdata[2];            // 写 FCR[2] 清 TX FIFO
+  wire cpu_rx_clear = do_req && we  && (reg_sel == 3'd2) && wdata[1];            // 写 FCR[1] 清 RX FIFO
+  wire cpu_iir_read = do_req && !we && (reg_sel == 3'd2);                        // 读 IIR (可能清 thre_ip)
+  wire cpu_lsr_read = do_req && !we && (reg_sel == 3'd5);                        // 读 LSR (清 lsr_oe)
+  wire cpu_ier_wr   = do_req && we  && !dlab && (reg_sel == 3'd1);               // 写 IER (检测 IER[1] 上升沿)
 
-  wire tx_pop_now   = !tx_busy && !tx_empty && !cpu_tx_clear;
-  wire rx_push_now  = rx_done_pulse && !rx_full && !cpu_rx_clear;
-  wire rx_ovf_now   = rx_done_pulse &&  rx_full && !cpu_rx_clear;
+  wire tx_pop_now   = !tx_busy && !tx_empty && !cpu_tx_clear;      // 移位器空闲且 TX FIFO 有数据
+  wire rx_push_now  = rx_done_pulse && !rx_full && !cpu_rx_clear;  // 收到完整字节且 RX FIFO 未满
+  wire rx_ovf_now   = rx_done_pulse &&  rx_full && !cpu_rx_clear;  // 收到完整字节但 RX FIFO 已满 -> OE
 
+  // --------------------------------------------------------------------------
+  // 主时序块：寄存器读写、THRE/OE 标志维护、双 16B FIFO 与 TX/RX 串行引擎
+  // --------------------------------------------------------------------------
   integer i;
   always @(posedge clk or posedge rst) begin
     if (rst) begin
       ack           <= 1'b0;
       rdata         <= 32'd0;
       ier           <= 8'd0;
-      lcr           <= 8'h03;  // 8N1
+      lcr           <= 8'h03;  // 默认 8 位数据、无校验、1 位停止 (8N1)，DLAB=0
       mcr           <= 8'd0;
       scr           <= 8'd0;
       dll           <= 8'd0;
       dlm           <= 8'd0;
-      thre_ip       <= 1'b1;   // 复位时 TX FIFO 为空，使能 IER[1] 即刻触发 THRE
+      thre_ip       <= 1'b1;   // 复位时 TX FIFO 为空，软件一旦置位 IER[1] 即可触发首次 THRE
       lsr_oe        <= 1'b0;
       tx_head       <= 4'd0;
       tx_tail       <= 4'd0;
@@ -132,12 +207,12 @@ module uart_16550 #(
       rx_head       <= 4'd0;
       rx_tail       <= 4'd0;
       rx_cnt        <= 5'd0;
-      uart_txd      <= 1'b1;
+      uart_txd      <= 1'b1;   // UART 空闲线电平必须为高 (Mark)
       tx_busy       <= 1'b0;
       tx_sh         <= 10'h3FF;
       tx_bits       <= 4'd0;
       tx_cnt_cyc    <= 21'd0;
-      rx_s1         <= 1'b1;
+      rx_s1         <= 1'b1;   // 同步器复位为 1，防止复位释放首拍误判成起始位 0
       rx_s2         <= 1'b1;
       rx_busy       <= 1'b0;
       rx_bits       <= 4'd0;
@@ -154,34 +229,43 @@ module uart_16550 #(
     end
     else begin
       ack           <= do_req;
+      // 仿真观测边带：将每次合法的 THR 写入延迟 1 拍以脉冲方式抛出供 TB 直接打印字符
       tx_push_pulse <= cpu_tx_push;
       if (cpu_tx_push) tx_push_byte <= wdata[7:0];
 
-      // ---- LSR Overrun 标志维护 ----
+      // ---- 1. LSR[1] Overrun Error (OE) 标志维护 ----
+      // RX FIFO 满时仍有新字节到达则置位 OE；软件读 LSR 后清除 (溢出优先于同拍读清)
       if (rx_ovf_now)        lsr_oe <= 1'b1;
       else if (cpu_lsr_read) lsr_oe <= 1'b0;
 
-      // ---- 标准 NS16550A THRE 中断挂起锁存维护 ----
+      // ---- 2. 标准 NS16550A THRE 中断挂起锁存维护 (防 Linux 8250 中断风暴核心) ----
+      // 优先级 1: CPU 向 THR 写入新字节 -> FIFO 不再为空，立刻清除旧 THRE 挂起
       if (cpu_tx_push) begin
         thre_ip <= 1'b0;
       end
+      // 优先级 2: 三种标准置位事件：
+      //   (a) FCR[2] 清空 TX FIFO；
+      //   (b) TX FIFO 恰好从 1 字节出队变为 0 字节的变空边沿 (tx_pop_now && tx_cnt==1)；
+      //   (c) TX FIFO 已空状态下软件将 IER[1] 由 0 写 1 (匹配 Linux serial8250_start_tx 契约)。
       else if (cpu_tx_clear || (tx_pop_now && (tx_cnt == 5'd1)) ||
                (cpu_ier_wr && wdata[1] && !ier[1] && tx_empty)) begin
         thre_ip <= 1'b1;
       end
+      // 优先级 3: CPU 读 IIR 且本次返回的是 THRE (0xC2，注意须确保未被更高优先级 rx_irq_req 遮蔽)
+      //   -> 硬件自动清零 thre_ip，驱动处理完即可退出 ISR 而不会触发无限重入中断风暴！
       else if (cpu_iir_read && !rx_irq_req && tx_irq_req) begin
         thre_ip <= 1'b0;
       end
 
-      // ---- CPU 寄存器读写 ----
+      // ---- 3. CPU 寄存器读写响应 ----
       if (do_req) begin
         if (we) begin
           rdata <= 32'd0;
           case (reg_sel)
-            3'd0: if (dlab) dll <= wdata[7:0];
+            3'd0: if (dlab) dll <= wdata[7:0];              // DLAB=0 时写 THR 由 TX FIFO 逻辑接管
             3'd1: if (dlab) dlm <= wdata[7:0];
-                  else      ier <= {4'd0, wdata[3:0]};
-            3'd2: ; // FCR 由 cpu_tx_clear / cpu_rx_clear 处理
+                  else      ier <= {4'd0, wdata[3:0]};      // NS16550A IER 高 4 位恒为 0
+            3'd2: ;                                         // FCR 清空位已由 cpu_tx_clear/cpu_rx_clear 解码
             3'd3: lcr <= wdata[7:0];
             3'd4: mcr <= wdata[7:0];
             3'd7: scr <= wdata[7:0];
@@ -196,14 +280,15 @@ module uart_16550 #(
             3'd3: rdata <= {24'd0, lcr};
             3'd4: rdata <= {24'd0, mcr};
             3'd5: rdata <= {24'd0, lsr_val};
-            3'd6: rdata <= {24'd0, 8'hB0};
+            3'd6: rdata <= {24'd0, 8'hB0};                  // MSR: DCD=1, DSR=1, CTS=1
             3'd7: rdata <= {24'd0, scr};
             default: rdata <= 32'd0;
           endcase
         end
       end
 
-      // ---- TX FIFO 维护 ----
+      // ---- 4. 16 字节 TX FIFO 指针与计数维护 ----
+      // FCR[2] 清空优先级最高；正常运行时用 2-bit {push, pop} 保证同拍一进一出时 tx_cnt 不变
       if (cpu_tx_clear) begin
         tx_head <= 4'd0;
         tx_tail <= 4'd0;
@@ -224,8 +309,9 @@ module uart_16550 #(
         endcase
       end
 
-      // ---- TX 串行发送状态机 ----
+      // ---- 5. TX 串行发送状态机 (8N1 = 1 起始位 + 8 数据位 LSB-first + 1 停止位) ----
       if (tx_pop_now) begin
+        // 从 TX FIFO 队头取 1 字节拼成 10-bit 帧并立刻拉低起始位，零空闲拍启动发送
         tx_busy    <= 1'b1;
         tx_sh      <= {1'b1, tx_fifo[tx_head], 1'b0};
         tx_bits    <= 4'd10;
@@ -235,10 +321,12 @@ module uart_16550 #(
       else if (tx_busy) begin
         if (tx_cnt_cyc == 21'd0) begin
           if (tx_bits == 4'd1) begin
+            // 停止位保持满一个 bit_cycles 后结束本帧，恢复空闲高电平
             tx_busy  <= 1'b0;
             uart_txd <= 1'b1;
           end
           else begin
+            // 右移 1 位并把下一待发位 (tx_sh[1]) 推到 uart_txd，高位补停止位 1
             tx_sh      <= {1'b1, tx_sh[9:1]};
             uart_txd   <= tx_sh[1];
             tx_bits    <= tx_bits - 4'd1;
@@ -250,12 +338,13 @@ module uart_16550 #(
         end
       end
 
-      // ---- RX 同步与串行接收状态机 ----
+      // ---- 6. RX 两级异步同步与高精度中心点采样接收状态机 ----
       rx_s1         <= rxd_mux;
       rx_s2         <= rx_s1;
       rx_done_pulse <= 1'b0;
 
       if (!rx_busy) begin
+        // 空闲态监测起始位低电平；装载 1.5 * bit_cycles 直接跨过起始位并精准命中 Bit 0 中点
         if (rx_s2 == 1'b0) begin
           rx_busy    <= 1'b1;
           rx_bits    <= 4'd0;
@@ -265,11 +354,13 @@ module uart_16550 #(
       else begin
         if (rx_cnt_cyc == 21'd0) begin
           if (rx_bits < 4'd8) begin
+            // 逐位右移采集 D0..D7 (先到 LSB 最终落于 rx_sh[0]，后到 MSB 落于 rx_sh[7])
             rx_sh      <= {rx_s2, rx_sh[7:1]};
             rx_bits    <= rx_bits + 4'd1;
             rx_cnt_cyc <= bit_reload;
           end
           else begin
+            // 第 9 次计数归零已抵达停止位中心：释放接收机并在下一拍将数据推入 RX FIFO
             rx_busy       <= 1'b0;
             rx_done_pulse <= 1'b1;
             rx_done_byte  <= rx_sh;
@@ -280,7 +371,7 @@ module uart_16550 #(
         end
       end
 
-      // ---- RX FIFO 维护 ----
+      // ---- 7. 16 字节 RX FIFO 指针与计数维护 ----
       if (cpu_rx_clear) begin
         rx_head <= 4'd0;
         rx_tail <= 4'd0;

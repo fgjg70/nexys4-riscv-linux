@@ -3,98 +3,147 @@
 
 // ============================================================================
 // top_nexys4_ddr.v — Digilent Nexys 4 DDR (xc7a100tcsg324-1) 实板顶层 (纯 Verilog-2001)
-// ----------------------------------------------------------------------------
-// 时钟架构 (Round 4 100 MHz SoC + 128-bit 异步 FIFO DDR2 解耦):
-//   - 板载 100 MHz (E3) -> clk_wiz_0 (VCO=1200 MHz 精确整数分频):
-//       * clk_200m (200 MHz) -> MIG 7 Series DDR2 sys_clk_i & 参考时钟
-//       * clk_100m (100 MHz) -> rv32_soc CPU/Cache/外设主时钟 (+33.3% 实板主频!)
-//       * clk_25m  (25 MHz)  -> VGA 640×480@60Hz 像素时钟
-//       * clk_24m  (24 MHz)  -> OV5640 外部 XCLK
-//   - MIG 7 Series (MT47H64M16HR-25E, 300 MHz DDR2, 4:1 PHY) 输出 ui_clk = 75 MHz:
-//       * mig_ddr2_bridge 在 128-bit 宽边界以双异步 FIFO 解耦 clk_100m <-> ui_clk，
-//         128-bit 读行缓冲与 Posted Write 队列驻留 100 MHz 侧，兼顾 100 MHz 主频与高带宽。
-// LED 诊断:
-//   - LED[0]    : DDR2 init_calib_complete
-//   - LED[1]    : MMCM clk_wiz_0 locked
-//   - LED[2]    : clk_100m 心跳闪烁 (~1.5 Hz)
-//   - LED[14:3] : SW[0]=0 时显示 dbg_pc[15:4]，SW[0]=1 时显示 dbg_pc[27:16]
-//   - LED[15]   : dbg_illegal 未捕获非法指令锁存告警
+// ============================================================================
+// 【模块定位】
+//   整机 RISC-V Linux-Ready SoC 的 FPGA 物理顶层封装，负责将板载晶振、128 MB DDR2、
+//   VGA、OV5640 双 Pmod 摄像头、microSD、UART、PS/2 键盘、七段数码管与按键/开关/LED
+//   整合为统一的多时钟域硬件平台，运行目标为 Artix-7 xc7a100tcsg324-1 @ 100 MHz 主频。
+//
+// 【全芯片 4 主工作时钟域 + 参考/外设时钟架构图】
+//
+//   板载 100 MHz 晶振 (E3)
+//          |
+//          v
+//   +-----------------------------------------------------------------------+
+//   |            clk_wiz_0 (MMCM, VCO = 1200 MHz 精确整数分频)                |
+//   +------+-------------------+-------------------+------------------------+
+//          | ÷6                | ÷12               | ÷48                    | ÷50
+//          v                   v                   v                        v
+//   [clk_200m: 200 MHz]  [clk_100m: 100 MHz]  [clk_25m: 25 MHz]      [clk_24m: 24 MHz]
+//          |                   |                   |                        |
+//          v                   |                   |                        v
+//   +---------------+          |                   |                [ODDR 专用转发原语]
+//   | mig_7series_0 |          |                   |                  -> CAM_XCLK 引脚
+//   | 128MB DDR2    |          |                   |                  (50%占空比低抖动)
+//   | 300MHz 4:1PHY |          |                   |                        |
+//   +-------+-------+          |                   |                  (OV5640 传感器)
+//           | ui_clk           |                   |                        |
+//           v (75 MHz)         |                   |                        v
+//   ====== 域②: 75MHz ======  === 域①: 100MHz ===  === 域③: 25MHz ===  === 域④: ~24MHz ===
+//   [mig_ddr2_bridge] <=(AFIFO)=> [rv32_soc]       [vga_ctrl 前端]     [CAM_PCLK 输入]
+//     |  (128-bit)    |        CPU / I&D$ / MMU     640×480@60Hz           |
+//     |               |        CLINT / PLIC / UART     ^                   |
+//     |               |        SPI / PS2 / GPIO / 7SEG | (px_rgb565)       |
+//     |               |                                |                   |
+//     +<-- dma_rd_* --+--- [vga_dma (128×128b AFIFO)] -+                   |
+//     |               |     75MHz -> 25MHz 无撕裂读DMA                     |
+//     |               |                                                    |
+//     +<-- dma_wr_* --+--- [cam_dma (128×130b AFIFO)] <--------------------+
+//                           ~24MHz -> 75MHz 双缓冲写DMA (旁路 100MHz CPU!)
+//
+//   说明: 4 大功能数据时钟域为:
+//     - 域① clk_100m (100 MHz): rv32_soc 主核、Cache 与全部 MMIO 外设控制面
+//     - 域② ui_clk   ( 75 MHz): MIG DDR2 原生接口、mig_ddr2_bridge MIG 侧、vga_dma/cam_dma 后端
+//     - 域③ clk_25m  ( 25 MHz): vga_ctrl 扫描发生器、vga_dma 像素解包前端
+//     - 域④ CAM_PCLK (~24 MHz): OV5640 外部源同步像素时钟，驱动 cam_dma/ov5640_capture 采集前端
+//     (另有 clk_200m 专供 MIG PHY 参考时钟，clk_24m 经 ODDR 输出至 OV5640 XCLK)
+//
+// 【板载硬件诊断 LED[15:0] 与 GPIO 接管映射】
+//   - 当软件未置位 GPIO DIROUT[i] (gpio_oe[i]==0，上电默认) 时，LED[i] 显示实时硬件诊断:
+//       * LED[0]    : DDR2 物理层校准完成 (init_calib_complete)
+//       * LED[1]    : MMCM clk_wiz_0 时钟锁定 (mmcm_locked)
+//       * LED[2]    : clk_100m 硬件心跳闪烁 (100e6 / 2^26 ≈ 1.49 Hz)
+//       * LED[14:3] : SW[0]=0 显示当前指令地址 dbg_pc[15:4]；SW[0]=1 显示 dbg_pc[27:16]
+//       * LED[15]   : dbg_illegal 未捕获非法指令锁存告警
+//   - 当软件将 GPIO DIROUT[i] 置 1 时，对应 LED[i] 立即按位切换为软件输出 gpio_out[i]！
 // ============================================================================
 
 module top_nexys4_ddr (
-  input  wire        CLK100MHZ,
-  input  wire        CPU_RESETN,
+  // ---- 板载主时钟与复位按键 ----
+  input  wire        CLK100MHZ,         // Nexys 4 DDR 100 MHz 单端晶振输入 (引脚 E3)
+  input  wire        CPU_RESETN,        // 板载红色复位键 (低有效，按下为 0)
 
-  input  wire [7:0]  SW,
-  input  wire        BTNC,
-  input  wire        BTNU,
-  input  wire        BTNL,
-  input  wire        BTNR,
-  input  wire        BTND,
-  output wire [15:0] LED,
+  // ---- 人机交互外设: 8 拨码开关 / 5 方向按键 / 16 指示 LED ----
+  input  wire [7:0]  SW,                // 拨码开关 (SW[0] 兼作 LED PC 高低段切换)
+  input  wire        BTNC,              // 中央按键 (高有效)
+  input  wire        BTNU,              // 上方向按键 (高有效)
+  input  wire        BTNL,              // 左方向按键 (高有效)
+  input  wire        BTNR,              // 右方向按键 (高有效)
+  input  wire        BTND,              // 下方向按键 (高有效)
+  output wire [15:0] LED,               // 16 路绿色 LED (默认硬件诊断，支持 GPIO 按位接管)
 
-  // 8 位七段数码管 (低有效)
-  output wire        CA,
-  output wire        CB,
-  output wire        CC,
-  output wire        CD,
-  output wire        CE,
-  output wire        CF,
-  output wire        CG,
-  output wire        DP,
-  output wire [7:0]  AN,
+  // ---- 8 位共阳极七段数码管 (段选与位选均为低电平有效) ----
+  output wire        CA,                // 段 A (低有效点亮)
+  output wire        CB,                // 段 B
+  output wire        CC,                // 段 C
+  output wire        CD,                // 段 D
+  output wire        CE,                // 段 E
+  output wire        CF,                // 段 F
+  output wire        CG,                // 段 G
+  output wire        DP,                // 小数点 DP (低有效点亮)
+  output wire [7:0]  AN,                // 8 位数码管阳极扫描选通 (低有效)
 
-  // USB-HID -> PS/2 键盘 (开漏双向, PIC24F 桥接)
-  inout  wire        PS2_CLK,
-  inout  wire        PS2_DATA,
+  // ---- USB-HID -> PS/2 键盘接口 (经板载 PIC24F 桥接芯片，开漏双向) ----
+  inout  wire        PS2_CLK,           // PS/2 时钟线 (开漏 + 上拉)
+  inout  wire        PS2_DATA,          // PS/2 数据线 (开漏 + 上拉)
 
-  // USB-UART (NS16550A)
+  // ---- USB-UART 串口 (板载 FT2232HQ，兼容 Linux 8250/NS16550A 驱动) ----
+  // 注意 Digilent 原理图命名以 FTDI 芯片视角定义:
+  //   UART_TXD_IN  = FTDI 发送 -> FPGA 接收 (连 u_soc.uart_rxd)
+  //   UART_RXD_OUT = FPGA 发送 -> FTDI 接收 (连 u_soc.uart_txd)
   input  wire        UART_TXD_IN,
   output wire        UART_RXD_OUT,
 
-  // microSD (SPI Mode 0)
-  output wire        SD_RESET,
-  input  wire        SD_CD,
-  output wire        SD_SCK,
-  output wire        SD_CMD,
-  inout  wire [3:0]  SD_DAT,
+  // ---- 板载 microSD 卡槽 (SPI Mode 0 接法) ----
+  output wire        SD_RESET,          // 卡槽电源复位控制 (高有效断电，低有效上电)
+  input  wire        SD_CD,             // 卡插入检测 (Card Detect，低有效表示已插卡)
+  output wire        SD_SCK,            // SPI 串行时钟 (Mode 0: CPOL=0, CPHA=0)
+  output wire        SD_CMD,            // SPI MOSI (主机发往 SD 卡)
+  inout  wire [3:0]  SD_DAT,            // [0]=MISO(输入高阻), [1:2]=闲置拉高, [3]=CS_N
 
-  // 12-bit RGB444 VGA
-  output wire [3:0]  VGA_R,
-  output wire [3:0]  VGA_G,
-  output wire [3:0]  VGA_B,
-  output wire        VGA_HS,
-  output wire        VGA_VS,
+  // ---- 12-bit RGB444 模拟 VGA 接口 (640×480@60Hz) ----
+  output wire [3:0]  VGA_R,             // 4-bit 红色电阻网络 DAC 输出
+  output wire [3:0]  VGA_G,             // 4-bit 绿色电阻网络 DAC 输出
+  output wire [3:0]  VGA_B,             // 4-bit 蓝色电阻网络 DAC 输出
+  output wire        VGA_HS,            // 行同步脉冲 (负极性)
+  output wire        VGA_VS,            // 场同步脉冲 (负极性)
 
-  // 双 Pmod (JA+JB) OV5640 摄像头
-  input  wire [7:0]  CAM_D,
-  input  wire        CAM_VSYNC,
-  input  wire        CAM_HREF,
-  input  wire        CAM_PCLK,
-  output wire        CAM_XCLK,
-  output wire        CAM_SIOC,
-  inout  wire        CAM_SIOD,
-  output wire        CAM_RST_N,
-  output wire        CAM_PWDN,
+  // ---- 双 Pmod (JA+JB) OV5640 摄像头接口 ----
+  input  wire [7:0]  CAM_D,             // 8-bit DVP 并行像素数据
+  input  wire        CAM_VSYNC,         // 场同步输入
+  input  wire        CAM_HREF,          // 行有效输入
+  input  wire        CAM_PCLK,          // 传感器源同步像素时钟输入 (~24 MHz)
+  output wire        CAM_XCLK,          // 送往 OV5640 的 24 MHz 主时钟 (ODDR 输出)
+  output wire        CAM_SIOC,          // SCCB 时钟线 (开漏，由 XDC PULLUP 拉高)
+  inout  wire        CAM_SIOD,          // SCCB 数据线 (开漏双向，由 XDC PULLUP 拉高)
+  output wire        CAM_RST_N,         // 传感器硬复位 (低有效)
+  output wire        CAM_PWDN,          // 传感器休眠断电 (高有效)
 
-  // 板载 128 MB DDR2 (MT47H64M16HR-25E, 接 MIG 7 Series)
-  inout  wire [15:0] ddr2_dq,
-  inout  wire [1:0]  ddr2_dqs_n,
-  inout  wire [1:0]  ddr2_dqs_p,
-  output wire [12:0] ddr2_addr,
-  output wire [2:0]  ddr2_ba,
-  output wire        ddr2_ras_n,
-  output wire        ddr2_cas_n,
-  output wire        ddr2_we_n,
-  output wire [0:0]  ddr2_ck_p,
-  output wire [0:0]  ddr2_ck_n,
-  output wire [0:0]  ddr2_cke,
-  output wire [0:0]  ddr2_cs_n,
-  output wire [1:0]  ddr2_dm,
-  output wire [0:0]  ddr2_odt
+  // ---- 板载 128 MB DDR2 SDRAM (MT47H64M16HR-25E, 接 MIG 7 Series 物理引脚) ----
+  inout  wire [15:0] ddr2_dq,           // 16-bit DDR2 双向数据总线
+  inout  wire [1:0]  ddr2_dqs_n,        // 差分数据选通负极性 (每 8-bit 一组)
+  inout  wire [1:0]  ddr2_dqs_p,        // 差分数据选通正极性
+  output wire [12:0] ddr2_addr,         // 行/列复用地址线 (A0..A12)
+  output wire [2:0]  ddr2_ba,           // Bank 地址 (8 Banks)
+  output wire        ddr2_ras_n,        // 行地址选通 (低有效)
+  output wire        ddr2_cas_n,        // 列地址选通 (低有效)
+  output wire        ddr2_we_n,         // 写使能 (低有效)
+  output wire [0:0]  ddr2_ck_p,         // 差分内存时钟正极 (300 MHz)
+  output wire [0:0]  ddr2_ck_n,         // 差分内存时钟负极
+  output wire [0:0]  ddr2_cke,          // 时钟使能
+  output wire [0:0]  ddr2_cs_n,         // 片选 (低有效)
+  output wire [1:0]  ddr2_dm,           // 数据掩码 (每字节 1 位)
+  output wire [0:0]  ddr2_odt           // 片内端接使能 (On-Die Termination)
 );
 
-  // ---- 时钟生成 IP (Vivado Clocking Wizard) ----
+  // ==========================================================================
+  // 1. 时钟管理 (Vivado Clocking Wizard MMCM) 与 ODDR 洁净时钟转发
+  // ==========================================================================
+  // clk_wiz_0 将 100 MHz 晶振倍频至 VCO = 1200 MHz，再精确整数分频出 4 路低抖动全局时钟:
+  //   - clk_200m (÷6  = 200 MHz): MIG DDR2 参考/系统时钟 (含 IDELAYCTRL 200 MHz 基准)
+  //   - clk_100m (÷12 = 100 MHz): rv32_soc CPU/Cache/MMIO 主频
+  //   - clk_25m  (÷48 =  25 MHz): VGA 640×480@60Hz 像素时钟
+  //   - clk_24m  (÷50 =  24 MHz): OV5640 传感器外部输入时钟 XCLK
   wire clk_200m;
   wire clk_100m;
   wire clk_40m;
@@ -112,7 +161,12 @@ module top_nexys4_ddr (
   );
 
 `ifdef SYNTHESIS
-  // Xilinx 7-Series 推荐时钟转发原语: 避免全局时钟网线直接下布线至普通 IOB 引脚
+  // Xilinx 7-Series 标准时钟转发 (Clock Forwarding) 做法:
+  //   为什么不能直接写 assign CAM_XCLK = clk_24m？
+  //   全局时钟树 (BUFG) 无法直接连向普通输出管脚；直接连接会迫使时钟信号离开专用时钟网、
+  //   走普通布线资源到达 IOB，带来严重占空比畸变、随机抖动与 Vivado DRC 告警。
+  //   在 IOB 内例化 ODDR (D1=1 上升沿输出 1，D2=0 下降沿输出 0) 可让 clk_24m 全程停留在
+  //   专用低偏斜时钟树上，向 OV5640 内部 PLL 输出干净的 50% 占空比 24 MHz 参考时钟！
   ODDR #(
     .DDR_CLK_EDGE ("OPPOSITE_EDGE"),
     .INIT         (1'b0),
@@ -127,10 +181,16 @@ module top_nexys4_ddr (
     .S  (1'b0)
   );
 `else
+  // 行为仿真分支无需引入 Xilinx UNISIM 原语库，直接透传 24 MHz 时钟
   assign CAM_XCLK = clk_24m;
 `endif
 
-  // ---- MIG 7 Series 复位同步 (低有效 sys_rst 同步至 clk_200m) ----
+  // ==========================================================================
+  // 2. MIG 7 Series 128 MB DDR2 控制器 (Native App 128-bit 接口 @ 75 MHz)
+  // ==========================================================================
+  // MIG 复位同步 (低有效 sys_rst 同步至 clk_200m):
+  //   按下 CPU_RESETN 时立即异步拉低复位；释放按键后须等 MMCM 锁定 (mmcm_locked==1)
+  //   再经 2-FF ASYNC_REG 同步释放，确保 MIG 接收到稳定 200 MHz 时钟才开始 DDR2 初始化。
   (* ASYNC_REG = "TRUE" *) reg [1:0] mig_rstn_sync;
   always @(posedge clk_200m or negedge CPU_RESETN) begin
     if (!CPU_RESETN) mig_rstn_sync <= 2'b00;
@@ -138,7 +198,12 @@ module top_nexys4_ddr (
   end
   wire mig_sys_rstn = mig_rstn_sync[1];
 
-  // ---- MIG 7 Series 128 MB DDR2 控制器 ----
+  // MIG Native App 接口信号 (ui_clk = 75 MHz = 300 MHz DDR2 / 4:1 PHY 比例):
+  //   - app_addr[26:0]    : 16-bit 字地址 (128 MB = 64M × 16-bit，BL8 对齐每次突发增量 8)
+  //   - app_cmd[2:0]      : 3'b000 = Write, 3'b001 = Read
+  //   - app_en / app_rdy  : 命令通道握手 (同拍为高则命令被接纳)
+  //   - app_wdf_*         : 128-bit 写数据通道 (16-bit 低有效掩码 + wren/end/rdy 握手)
+  //   - app_rd_data*      : 128-bit 读数据返回通道 (app_rd_data_valid 有效脉冲)
   wire         ui_clk;
   wire         ui_clk_sync_rst;
   wire         init_calib_complete;
@@ -185,6 +250,7 @@ module top_nexys4_ddr (
     .app_rd_data_valid   (app_rd_data_valid),
     .app_rdy             (app_rdy),
     .app_wdf_rdy         (app_wdf_rdy),
+    // 自动刷新与 ZQ 校准均由 MIG 内部定时器托管，用户手动维护请求常拉低
     .app_sr_req          (1'b0),
     .app_sr_active       (),
     .app_ref_req         (1'b0),
@@ -197,9 +263,19 @@ module top_nexys4_ddr (
     .init_calib_complete (init_calib_complete)
   );
 
-  // ---- 各时钟域复位同步 ----
-  // SoC 主时钟 (clk_100m = 100 MHz): 等待 MMCM 锁定、MIG 脱离复位且 DDR2 校准完成后释放
-  // Round 6D: 2-FF ASYNC_REG 同步器后再加 1 级可复制缓冲 FF (max_fanout=256)，避免单 FF 驱动 4881 根异步复位线!
+  // ==========================================================================
+  // 3. 多时钟域复位同步器 (异步置位、同步释放 + 高扇出复位树缓冲)
+  // ==========================================================================
+  // (A) SoC 主时钟域 (clk_100m = 100 MHz):
+  //     必须等待 MMCM 锁定、MIG 脱离复位且 DDR2 校准完成 (init_calib_complete==1) 才释放 CPU，
+  //     确保 BootROM 第一条指令执行时 DDR2 已 100% 就绪。
+  //
+  //     【100 MHz 时序收敛关键设计: 为什么要在 2-FF ASYNC_REG 后再串 1 级 soc_rst_buf？】
+  //     标记 (* ASYNC_REG = "TRUE" *) 的触发器会被 Vivado 强制锁死在单个 Slice 内、绝对禁止复制！
+  //     如果直接用 soc_rst_sync[1] 驱动全芯片 ~4,881 个触发器的异步复位引脚，单 FF 扇出高达近 5,000，
+  //     布线延迟轻松超过 10 ns 导致 100 MHz Reset Recovery/Removal 严重违例！
+  //     后接 1 级普通寄存器 soc_rst_buf 并标 (* max_fanout = 256 *) 后，Vivado 会自动将其复制为
+  //     约 20 份分布式复位驱动树就近摆放，轻松满足 100 MHz 全芯片复位时序收敛！
   wire soc_rst_raw = !CPU_RESETN || !mmcm_locked || ui_clk_sync_rst || !init_calib_complete;
   (* ASYNC_REG = "TRUE" *) reg [1:0] soc_rst_sync;
   (* max_fanout = 256 *)   reg       soc_rst_buf;
@@ -215,7 +291,9 @@ module top_nexys4_ddr (
   end
   wire soc_rst = soc_rst_buf;
 
-  // VGA 像素时钟域 (25 MHz) 复位
+  // (B) VGA 像素时钟域 (clk_25m = 25 MHz):
+  //     刻意不依赖 init_calib_complete，使板卡上电只要 MMCM 锁定就能立刻点亮 8 色彩条，
+  //     即便 DDR2 正在校准或调试阶段也能第一时间在显示器上确认 VGA 时钟与物理接线正常！
   wire vga_rst_raw = !CPU_RESETN || !mmcm_locked;
   (* ASYNC_REG = "TRUE" *) reg [1:0] vga_rst_sync;
   always @(posedge clk_40m or posedge vga_rst_raw) begin
@@ -224,7 +302,15 @@ module top_nexys4_ddr (
   end
   wire vga_rst = vga_rst_sync[1];
 
-  // ---- 100 MHz SoC <-> 75 MHz MIG 128-bit 异步 FIFO 解耦桥 (+ 75 MHz VGA Read DMA 端口) ----
+  // ==========================================================================
+  // 4. 三路 DDR2 访存汇聚: 100 MHz CPU 桥 + 75 MHz VGA 读 DMA + 75 MHz 摄像头写 DMA
+  // ==========================================================================
+  // 互联线网声明:
+  //   - ram_*       : rv32_soc <-> mig_ddr2_bridge (100 MHz 域，32-bit 访存通道)
+  //   - vga_*       : rv32_soc.vga_ctrl <-> vga_dma (控制面 + 25 MHz 像素流)
+  //   - dma_rd_*    : vga_dma <-> mig_ddr2_bridge (75 MHz 域，128-bit 读 DMA 仲裁口)
+  //   - cam_dma_*   : rv32_soc.ov5640_capture <-> cam_dma (控制面 + 多域状态反馈)
+  //   - dma_wr_*    : cam_dma <-> mig_ddr2_bridge (75 MHz 域，128-bit 写 DMA 仲裁口)
   wire        ram_req, ram_we, ram_ack, ram_err;
   wire [31:0] ram_addr, ram_wdata, ram_rdata;
   wire [3:0]  ram_wstrb;
@@ -260,6 +346,7 @@ module top_nexys4_ddr (
   wire [15:0]  dma_wr_mask;
   wire         dma_wr_gnt;
 
+  // (4.1) 100 MHz SoC <-> 75 MHz MIG 128-bit 异步 FIFO 解耦桥 + 双路实时 DMA 仲裁器
   mig_ddr2_bridge u_mig_bridge (
     .sys_clk             (clk_100m),
     .sys_rst             (soc_rst),
@@ -297,7 +384,7 @@ module top_nexys4_ddr (
     .app_rd_data_valid   (app_rd_data_valid)
   );
 
-  // ---- 75 MHz MIG -> 40 MHz SVGA RGB565 帧缓冲 Read DMA (256×128-bit 行异步 FIFO) ----
+  // (4.2) 75 MHz MIG -> 40 MHz SVGA (800×600@60Hz) RGB565 帧缓冲 Read DMA (256×128-bit 行异步 FIFO)
   vga_dma u_vga_dma (
     .dma_en_sys          (vga_dma_en),
     .fb_base_sys         (vga_fb_base),
@@ -318,7 +405,7 @@ module top_nexys4_ddr (
     .underrun_tgl        (vga_dma_underrun)
   );
 
-  // ---- OV5640 cam_pclk -> 75 MHz MIG 128-bit 双缓冲 Write DMA (128×130-bit 异步 FIFO) ----
+  // (4.3) OV5640 cam_pclk -> 75 MHz MIG 128-bit 双缓冲 Write DMA (128×130-bit 异步 FIFO)
   cam_dma u_cam_dma (
     .dma_en_sys          (cam_dma_en),
     .dma_dbl_sys         (cam_dma_dbl),
@@ -344,7 +431,12 @@ module top_nexys4_ddr (
     .dma_wr_gnt          (dma_wr_gnt)
   );
 
-  // ---- microSD SPI 引脚三态/固定上拉映射 ----
+  // ==========================================================================
+  // 5. 顶层物理引脚开漏 / 三态缓冲映射 (microSD SPI, OV5640 SCCB, PS/2)
+  // ==========================================================================
+  // (5.1) microSD 卡槽 SPI 模式引脚复用:
+  //       SD_DAT[0] 在 SPI 模式下为 MISO 输入，FPGA 侧必须置高阻 (1'bz) 防总线争抢；
+  //       SD_DAT[1:2] 为 SPI 模式未用引脚，按 SD 规范保持高电平；SD_DAT[3] 复用为片选 CS_N。
   wire spi_cs_n;
   wire spi_miso = SD_DAT[0];
   assign SD_DAT[0] = 1'bz;
@@ -352,20 +444,26 @@ module top_nexys4_ddr (
   assign SD_DAT[2] = 1'b1;      // SPI 模式闲置拉高
   assign SD_DAT[3] = spi_cs_n;  // SPI CS_N
 
-  // ---- OV5640 SCCB 双开漏三态 (对齐 AF-OV5640-U1.0, SCL/SDA 均由 XDC PULLUP 拉高) ----
+  // (5.2) OV5640 SCCB 双开漏三态 (兼容 AF-OV5640-U1.0 模组，依赖板载/XDC 内部 PULLUP):
+  //       注意两个原始控制信号极性相反:
+  //         - cam_sio_c_raw: 1=释放高电平 (1'bz), 0=拉低 (1'b0)
+  //         - cam_sio_d_oe : 1=强拉低 (1'b0),     0=释放高阻 (1'bz) 供从机应答/读数据
   wire cam_sio_c_raw;
   wire cam_sio_d_oe;
   wire cam_sio_d_in = CAM_SIOD;
   assign CAM_SIOC   = cam_sio_c_raw ? 1'bz : 1'b0;
   assign CAM_SIOD   = cam_sio_d_oe  ? 1'b0 : 1'bz;
 
-  // ---- USB-HID -> PS/2 开漏三态 (XDC 内部 PULLUP + 板载上拉) ----
+  // (5.3) USB-HID -> PS/2 开漏三态 (对接板载 PIC24F 协议转换芯片，XDC PULLUP + 板载上拉):
+  //       PS/2 为双向开漏总线，正常接收键盘码时 oe 均为 0 (释放高阻)，仅发主机命令时拉低。
   wire        ps2_clk_oe;
   wire        ps2_dat_oe;
   assign PS2_CLK  = ps2_clk_oe ? 1'b0 : 1'bz;
   assign PS2_DATA = ps2_dat_oe ? 1'b0 : 1'bz;
 
-  // ---- RV32IMA Linux-Ready SoC 核心 ----
+  // ==========================================================================
+  // 6. RV32IMA Linux-Ready SoC 核心例化 (100 MHz 主频)
+  // ==========================================================================
   wire [31:0] dbg_pc;
   wire        dbg_illegal;
   wire [28:0] gpio_out;
@@ -375,10 +473,16 @@ module top_nexys4_ddr (
   wire        seg_dp;
   wire [7:0]  seg_an;
 
+  // 七段数码管段选总线拆包: seg_cathode[0]=CA .. seg_cathode[6]=CG (均低电平点亮)
   assign {CG, CF, CE, CD, CC, CB, CA} = seg_cathode;
   assign DP = seg_dp;
   assign AN = seg_an;
 
+  // 关键参数说明:
+  //   - RESET_PC = `SOC_ROM_BASE: 复位后从片内 BootROM 启动 (负责加载 OpenSBI + Linux)
+  //   - CLK_HZ = 100_000_000    : 告知 UART / CLINT / SPI / SCCB / 7SEG 准确基准频率
+  //   - CLINT_TICK_DIV = 100    : 100 MHz / 100 = 1 MHz 标准 mtime 节拍 (对齐设备树 timebase-frequency)
+  //   - SPI_DEFAULT_DIV = 250   : 100 MHz / (2 × 250) = 200 kHz SD 卡上电握手安全速率 (<=400 kHz)
   rv32_soc #(
     .RESET_PC        (`SOC_ROM_BASE),
     .CLK_HZ          (100_000_000),
@@ -428,6 +532,7 @@ module top_nexys4_ddr (
     .cam_sio_c         (cam_sio_c_raw),
     .cam_sio_d_oe      (cam_sio_d_oe),
     .cam_sio_d_in      (cam_sio_d_in),
+    // 顶层采用高速 75 MHz cam_dma 写 DDR2，故关闭通路1硬件像素流端口 (仍保留 MMIO +0x10 调试读)
     .cam_stream_rd_en  (1'b0),
     .cam_stream_rgb565 (),
     .cam_stream_empty  (),
@@ -441,6 +546,7 @@ module top_nexys4_ddr (
     .cam_dma_last_buf  (cam_dma_last_buf),
     .cam_dma_ovf_tgl   (cam_dma_ovf_tgl),
     .cam_dma_busy      (cam_dma_busy),
+    // 29-bit GPIO 输入布局: [28:24]={BTND,BTNR,BTNL,BTNU,BTNC}, [23:16]=SW[7:0], [15:0]=diag_led
     .gpio_in           ({BTND, BTNR, BTNL, BTNU, BTNC, SW, diag_led}),
     .gpio_out          (gpio_out),
     .gpio_oe           (gpio_oe),
@@ -460,19 +566,27 @@ module top_nexys4_ddr (
     .uart_tx_byte      ()
   );
 
-  // ---- 心跳与板载 LED 诊断 (clk_100m 域，~1.49 Hz; 软件置 DIROUT[i]=1 即接管对应 LED[i]) ----
+  // ==========================================================================
+  // 7. 硬件诊断心跳与 LED 按位软件接管多路器 (Hardware Diag vs GPIO Mux)
+  // ==========================================================================
+  // 26-bit 心跳计数器 @ 100 MHz: 最高位 hb_cnt[25] 翻转频率 = 100e6 / 2^26 ≈ 1.49 Hz，
+  // 肉眼可见稳定闪烁，直观确认 clk_100m 运行且 soc_rst 已正常释放。
   reg [25:0] hb_cnt;
   always @(posedge clk_100m or posedge soc_rst) begin
     if (soc_rst) hb_cnt <= 26'd0;
     else         hb_cnt <= hb_cnt + 26'd1;
   end
 
+  // 硬件诊断向量组装 (实板上电带板调试利器，无需 JTAG/ILA 即可一眼判断系统健康度)
   assign diag_led[0]    = init_calib_complete;
   assign diag_led[1]    = mmcm_locked;
   assign diag_led[2]    = hb_cnt[25];
   assign diag_led[14:3] = SW[0] ? dbg_pc[27:16] : dbg_pc[15:4];
   assign diag_led[15]   = dbg_illegal;  // 未捕获致命非法指令哨兵 (正常陷入的非法指令由陷阱向量接管)
 
+  // 按位无冲突接管多路器:
+  //   - gpio_oe[i] == 0 (上电默认): 显示硬件实时诊断 diag_led[i]
+  //   - gpio_oe[i] == 1 (软件置 DIROUT[i]=1): 由软件 gpio_out[i] 接管对应 LED[i] 跑马灯/状态指示
   assign LED = (gpio_oe[15:0] & gpio_out[15:0]) | (~gpio_oe[15:0] & diag_led);
 
 endmodule
