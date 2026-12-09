@@ -111,22 +111,95 @@ int main(int argc, char **argv) {
     assert(screen[0][0].fg == palette[10] && screen[0][0].bg == palette[CLR_DEFAULT_BG]);
     assert(cur_fg_rgb == palette[CLR_DEFAULT_FG] && cur_bold == 0);
 
-    /* TrueColor warm terracotta (#D97757) + 1-col rounded box glyph ╭─╮ + block art ▀▄█ */
-    puts_terminal("\033[38;2;217;119;87m\xE2\x95\xAD\xE2\x94\x80\xE2\x95\xAE\xE2\x96\x80\xE2\x96\x84\xE2\x96\x88\033[0m");
+    /* TrueColor warm terracotta (#D97757) + 1-col rounded box glyph ╭─╮ + block art ▀▄█ + × (U+00D7) */
+    puts_terminal("\033[38;2;217;119;87m\xE2\x95\xAD\xE2\x94\x80\xE2\x95\xAE\xE2\x96\x80\xE2\x96\x84\xE2\x96\x88\xC3\x97\033[0m");
     assert(screen[0][2].ch == 0x256D && screen[0][2].kind == CELL_HALF);
     assert(screen[0][2].fg == RGB565(217, 119, 87));
     assert(screen[0][3].ch == 0x2500 && screen[0][4].ch == 0x256E);
     assert(screen[0][5].ch == 0x2580 && screen[0][6].ch == 0x2584 && screen[0][7].ch == 0x2588);
-    assert(col == 8);
+    assert(screen[0][8].ch == 0x00D7 && screen[0][8].kind == CELL_HALF);
+    assert(col == 9);
 
+    /* OSC window-title sequences (BEL and ST terminated) must update title without leaking text */
+    puts_terminal("\033]0;Nexys4 Title\007" "X" "\033]2;ST Title\033\\" "Y");
+    assert(screen[0][9].ch == 'X' && screen[0][10].ch == 'Y' && col == 11);
+    assert(strcmp(win_title, "ST Title") == 0);
+
+    /* VT100 Alternate Screen Buffer (?1049h / ?1049l) must preserve & restore shell screen */
+    static u16 pre_alt_fb[FB_WIDTH * FB_HEIGHT];
+    win_title[0] = 0;
+    draw_top_bar();
+    memcpy(pre_alt_fb, host_fb, sizeof(pre_alt_fb));
+    int saved_r = row, saved_c = col;
+    puts_terminal("\033[?1049h\033]0;\xE2\x9C\xA6 Nexys4 Code\007" "ALT_APP");
+    assert(in_alt_screen == 1 && screen[0][0].ch == 'A' && screen[0][6].ch == 'P');
+    assert(strcmp(win_title, "\xE2\x9C\xA6 Nexys4 Code") == 0);
+    puts_terminal("\033[?1049l");
+    assert(in_alt_screen == 0 && row == saved_r && col == saved_c);
+    assert(screen[0][9].ch == 'X' && screen[0][10].ch == 'Y');
+    assert(memcmp(pre_alt_fb, host_fb, sizeof(pre_alt_fb)) == 0);
+
+    /* Deferred burst-scroll must produce pixel-identical framebuffer to immediate rendering */
+    static u16 ref_fb[FB_WIDTH * FB_HEIGHT];
+    term_reset_state();
+    term_init_screen();
+    for (int i = 0; i < ROWS + 5; i++) {
+        char line[64];
+        snprintf(line, sizeof(line), "\033[38;2;96;214;224mBurst-%02d \xE4\xB8\xAD\xE6\x96\x87\033[0m\r\n", i);
+        puts_terminal(line);
+    }
+    memcpy(ref_fb, host_fb, sizeof(ref_fb));
+
+    term_reset_state();
+    term_init_screen();
+    fb_defer = 1;
+    for (int i = 0; i < ROWS + 5; i++) {
+        char line[64];
+        snprintf(line, sizeof(line), "\033[38;2;96;214;224mBurst-%02d \xE4\xB8\xAD\xE6\x96\x87\033[0m\r\n", i);
+        puts_terminal(line);
+    }
+    flush_dirty_rows();
+    assert(memcmp(ref_fb, host_fb, sizeof(ref_fb)) == 0);
+
+    term_reset_state();
+    term_init_screen();
     puts_terminal("\033[2J\033[1;1H");
     for (int i = 0; i < ROWS + 3; i++) {
         char line[32];
         snprintf(line, sizeof(line), "Line-%02d\r\n", i);
         puts_terminal(line);
     }
-    /* After 36 newlines on 33 rows, row 0 should hold "Line-04" */
+    /* After 36 newlines on 33 rows, row 0 should hold "Line-04" and sb_count == 4 */
     assert(screen[0][5].ch == '0' && screen[0][6].ch == '4');
+    assert(sb_count == 4 && view_off == 0);
+
+    /* ---- Test 2b: Scrollback history & PgUp/PgDn/F7/F8/Shift+Up/Down navigation ---- */
+    for (int i = 36; i < 80; i++) {
+        char line[32];
+        snprintf(line, sizeof(line), "Line-%02d\r\n", i);
+        puts_terminal(line);
+    }
+    assert(sb_count == 48 && view_off == 0);
+    /* PageUp (E0 7D) scrolls up 20 lines */
+    const char *k_pgup = nx4_kbd_byte(0xE0); assert(k_pgup == NULL);
+    k_pgup = nx4_kbd_byte(0x7D);
+    assert(k_pgup != NULL && term_handle_nav_key(k_pgup) == 1 && view_off == 20);
+    /* F7 (0x83) scrolls up another 20 lines */
+    const char *k_f7 = nx4_kbd_byte(0x83);
+    assert(k_f7 != NULL && term_handle_nav_key(k_f7) == 1 && view_off == 40);
+    /* Shift+Up scrolls up 3 lines */
+    nx4_kbd_byte(0x12); /* LShift down */
+    nx4_kbd_byte(0xE0);
+    const char *k_sup = nx4_kbd_byte(0x75);
+    assert(k_sup != NULL && term_handle_nav_key(k_sup) == 1 && view_off == 43);
+    nx4_kbd_byte(0xF0); nx4_kbd_byte(0x12); /* LShift up */
+    /* Top row in history view at offset 43 should hold Line-05 (48 - 43 = 5) */
+    assert(get_view_row(0)[5].ch == '0' && get_view_row(0)[6].ch == '5');
+    /* PageDown (E0 7A) + F8 (0x0A) + Esc snap cleanly back to bottom */
+    nx4_kbd_byte(0xE0);
+    assert(term_handle_nav_key(nx4_kbd_byte(0x7A)) == 1 && view_off == 23);
+    assert(term_handle_nav_key(nx4_kbd_byte(0x0A)) == 1 && view_off == 3);
+    assert(term_handle_nav_key("\x1b") == 1 && view_off == 0);
 
     /* ---- Test 3: PS/2 keyboard scancode IME shortcuts ---- */
     term_reset_state();
@@ -187,11 +260,17 @@ int main(int argc, char **argv) {
         "\xE6\x95\xB0\xE7\xA0\x81\xE7\xAE\xA1" /* 数码管 */
     ) == 0);
 
-    /* Pagination ('=' next page, '-' prev page) + Backspace + Esc + Enter raw ASCII */
+    /* Pagination ('=' next page, '-' prev page, plus PgDn/PgUp) + Backspace + Esc + Enter */
     acc_len = 0; acc[0] = 0;
     feed_ascii_to_ime("shi", acc, &acc_len);
     assert(ime.cand_count > 18 && ime.page == 0);
     feed_ascii_to_ime("=", acc, &acc_len);
+    assert(ime.page == 1);
+    const u8 pgdn_seq[] = { 0xE0, 0x7A, 0xE0, 0xF0, 0x7A };
+    feed_ps2_seq(pgdn_seq, 5, acc, &acc_len);
+    assert(ime.page == 2);
+    const u8 pgup_seq[] = { 0xE0, 0x7D, 0xE0, 0xF0, 0x7D };
+    feed_ps2_seq(pgup_seq, 5, acc, &acc_len);
     assert(ime.page == 1);
     feed_ascii_to_ime("-", acc, &acc_len);
     assert(ime.page == 0);

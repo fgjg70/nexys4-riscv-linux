@@ -16,6 +16,13 @@ typedef unsigned int   u32;
 
 /* Special sentinel strings returned by nx4_kbd_byte() */
 #define NX4_KEY_TOGGLE_IME  "\x01I"
+#define NX4_KEY_PAGE_UP     "\x01P"
+#define NX4_KEY_PAGE_DOWN   "\x01N"
+#define NX4_KEY_LINE_UP     "\x01U"
+#define NX4_KEY_LINE_DOWN   "\x01D"
+#define NX4_KEY_SCROLL_TOP  "\x01H"
+#define NX4_KEY_SCROLL_END  "\x01E"
+#define NX4_KEY_FORCE_EXIT  "\x01X"
 
 static const char nx4_kbd_plain[128] = {
     [0x0d]='\t', [0x0e]='`',  [0x15]='q', [0x16]='1', [0x1a]='z',
@@ -92,15 +99,20 @@ static const char *nx4_kbd_byte(u8 code) {
 
     if (!extended && code == 0x58) { kbd_caps ^= 1; return 0; }
     if (!extended && code == 0x01) { return NX4_KEY_TOGGLE_IME; } /* F9 */
+    if (!extended && code == 0x09) { return NX4_KEY_FORCE_EXIT; } /* F10: emergency interrupt/exit */
+    if (!extended && code == 0x83) { return NX4_KEY_PAGE_UP; }    /* F7: PageUp fallback */
+    if (!extended && code == 0x0a) { return NX4_KEY_PAGE_DOWN; }  /* F8: PageDown fallback */
 
     if (extended) {
         switch (code) {
-            case 0x75: return "\033[A";
-            case 0x72: return "\033[B";
+            case 0x7d: return NX4_KEY_PAGE_UP;
+            case 0x7a: return NX4_KEY_PAGE_DOWN;
+            case 0x75: return kbd_shifts ? NX4_KEY_LINE_UP    : "\033[A";
+            case 0x72: return kbd_shifts ? NX4_KEY_LINE_DOWN  : "\033[B";
             case 0x74: return "\033[C";
             case 0x6b: return "\033[D";
-            case 0x6c: return "\033[H";
-            case 0x69: return "\033[F";
+            case 0x6c: return kbd_shifts ? NX4_KEY_SCROLL_TOP : "\033[H";
+            case 0x69: return kbd_shifts ? NX4_KEY_SCROLL_END : "\033[F";
             case 0x71: return "\033[3~";
             case 0x5a: return "\r";
             case 0x4a: return "/";
@@ -120,6 +132,8 @@ static const char *nx4_kbd_byte(u8 code) {
     if (ch >= 'a' && ch <= 'z') {
         if (kbd_control) ch = (char)(ch & 31);
         else if ((!!kbd_shifts) != kbd_caps) ch = (char)(ch - ('a' - 'A'));
+    } else if (kbd_control && ch == '\\') {
+        ch = 0x1c; /* Ctrl+\ -> SIGQUIT */
     } else if (kbd_shifts && nx4_kbd_shifted[code]) {
         ch = nx4_kbd_shifted[code];
     }

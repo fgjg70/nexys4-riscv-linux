@@ -14,9 +14,11 @@
 #ifndef NX4_UI_H
 #define NX4_UI_H
 
+#ifndef NX4_AGENT_RV32_FREESTANDING
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#endif
 
 /* ---- TrueColor ANSI Theme (Claude Code warm-coral + deep-slate) ---- */
 #define C_RESET    "\033[0m"
@@ -265,10 +267,10 @@ static void ui_draw_banner(const char *model, const char *bridge_label,
 
     ui_box_line(C_CORAL, C_CARD_BG, "", W);
     ui_box_bottom(C_CORAL, W);
-    printf("  " C_MUTED "输入自然语言或 " C_CYAN "/help" C_MUTED " 查看命令 " U_MIDDOT
-           " " C_CYAN "/think" C_MUTED " 开关思考链 " U_MIDDOT
-           " " C_CYAN "/hw" C_MUTED " 硬件面板 " U_MIDDOT
-           " Ctrl+Space 切换中文拼音" C_RESET "\n\n");
+    printf("  " C_MUTED "输入问题或 " C_CYAN "/help" C_MUTED " " U_MIDDOT
+           " " C_CYAN "Ctrl+C/Esc" C_MUTED " 中止生成 " U_MIDDOT
+           " " C_CYAN "/q /exit Ctrl+D" C_MUTED " 退出 " U_MIDDOT
+           " " C_CYAN "F10" C_MUTED " 紧急强退" C_RESET "\n\n");
     fflush(stdout);
 }
 
@@ -281,7 +283,8 @@ static void ui_draw_help_card(void) {
     ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/seg <hex>" C_TEXT "   本地直控 8 位七段数码管 (例: /seg 20261203 或 /seg pc 恢复实时PC)", W);
     ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/status" C_TEXT "      检测 DeepSeek 桥接连通性与当前配置", W);
     ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/demo" C_TEXT "        运行一次内置全流程演示 (思考链 + 硬件工具调用 + 代码卡片)", W);
-    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/clear" C_TEXT "       清空屏幕与多轮对话上下文   " C_CYAN "/exit" C_TEXT " 退出返回 Shell", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "/clear" C_TEXT "       清空屏幕与多轮对话上下文   " C_CYAN "/exit /q" C_TEXT " 或 " C_CYAN "Ctrl+D" C_TEXT " 退出回 Shell", W);
+    ui_box_line(C_BORDER, C_CARD_BG, "  " C_CYAN "Ctrl+C / Esc" C_TEXT " 流式生成中立即中止当前轮   " C_CYAN "F10 (连按两次)" C_TEXT " 终端紧急强退恢复主屏", W);
     ui_box_bottom(C_BORDER, W);
     fputs("\n", stdout);
     fflush(stdout);
@@ -331,8 +334,46 @@ static void ui_draw_hw_card(uint16_t led, uint8_t sw, uint8_t btn,
     fflush(stdout);
 }
 
+/* ---- Dedicated Full-Screen Workspace Entry / Exit (Claude Code Alt-Screen) ---- */
+static void ui_enter_workspace(const char *model) {
+    printf("\033[?1049h\033[2J\033[1;1H\033]0;" U_SPARK " Nexys4 Code " U_MIDDOT " %.32s\007",
+           model ? model : "deepseek-flash");
+    fflush(stdout);
+}
+
+static void ui_set_bridge_status(int enabled, int state, const char *label) {
+    if (!enabled) return;
+    printf("\033]77;%d;%.40s\007", state, label ? label : "");
+    fflush(stdout);
+}
+
+static void ui_leave_workspace(void) {
+    fputs("\033]77;0;\007\033]0;\007\033[?1049l", stdout);
+    fflush(stdout);
+}
+
 /* ---- Prompt Framing ---- */
 static void ui_prompt_begin(void) {
+    ui_rule(94);
+    fputs("  " C_CORAL_B U_PROMPT C_RESET " ", stdout);
+    fflush(stdout);
+}
+
+static void ui_prompt_begin_live(const char *model, int thinking_on,
+                                 uint16_t led, uint32_t seg_val, int seg_sw_en,
+                                 int bridge_live) {
+    ui_rule(94);
+    printf("  %s " C_WHITE_B "%.16s" C_MUTED " " U_MIDDOT " Bridge:%s"
+           C_MUTED " " U_MIDDOT " Think:%s"
+           C_MUTED " " U_MIDDOT " LED:" C_CYAN "0x%04X" C_MUTED " SEG:",
+           bridge_live ? (C_GREEN U_DOT) : (C_RED U_CROSS),
+           model ? model : "deepseek-flash",
+           bridge_live ? (C_GREEN "在线") : (C_RED "未连"),
+           thinking_on ? (C_AMBER_B "ON") : (C_MUTED "OFF"),
+           (unsigned)led);
+    if (seg_sw_en) printf(C_AMBER "%08X", (unsigned)seg_val);
+    else           printf(C_MUTED "PC");
+    printf(C_MUTED " " U_MIDDOT " " C_CYAN "/status /hw /think /exit" C_RESET "\n");
     ui_rule(94);
     fputs("  " C_CORAL_B U_PROMPT C_RESET " ", stdout);
     fflush(stdout);
@@ -447,19 +488,22 @@ static int ui_confirm_modal(const char *tool, const char *detail, int tty_in) {
     ui_box_top(C_AMBER, title, W);
     ui_box_line(C_AMBER, C_CARD_BG, body, W);
     ui_box_line(C_AMBER, C_CARD_BG,
-                "  " C_GREEN_B "[y]" C_TEXT " 允许本次执行    " C_RED "[n]" C_TEXT " 拒绝执行 (默认拒绝)", W);
+                "  " C_GREEN_B "[y]" C_TEXT " 允许执行   " C_RED "[n]" C_TEXT " 拒绝(默认)   "
+                C_MUTED "[s]" C_TEXT " 停止本轮对话", W);
     ui_box_bottom(C_AMBER, W);
-    fputs("  " C_AMBER U_PROMPT " 确认 [y/N]: " C_RESET, stdout);
+    fputs("  " C_AMBER U_PROMPT " 确认 [y/N/s]: " C_RESET, stdout);
     fflush(stdout);
 
     char ans[32];
-    if (!fgets(ans, sizeof(ans), stdin)) return 0;
+    if (!fgets(ans, sizeof(ans), stdin)) return -1;
     if (!tty_in) {
         size_t al = strlen(ans);
         while (al > 0 && (ans[al - 1] == '\n' || ans[al - 1] == '\r')) ans[--al] = 0;
         printf(C_WHITE_B "%s" C_RESET "\n", ans);
     }
-    return (ans[0] == 'y' || ans[0] == 'Y');
+    if (ans[0] == 'y' || ans[0] == 'Y') return 1;
+    if (ans[0] == 's' || ans[0] == 'S' || ans[0] == 'q' || ans[0] == 'Q') return -1;
+    return 0;
 }
 
 /* ---- Streaming Markdown Renderer (for DeepSeek-V4.1-Flash replies) ---- */

@@ -286,8 +286,9 @@ static int ime_process_key(ime_state_t *st, const char *key, char *out_buf, int 
 
     int klen = ime_strlen(key);
 
-    /* English mode: pass through untouched */
+    /* English mode: pass through untouched (ignore internal control sentinels) */
     if (!st->enabled) {
+        if (key[0] == 1) return 0;
         for (int i = 0; i < klen; i++) out_buf[i] = key[i];
         out_buf[klen] = 0;
         return klen;
@@ -295,12 +296,14 @@ static int ime_process_key(ime_state_t *st, const char *key, char *out_buf, int 
 
     /* Chinese mode — handle active composition first */
     if (st->py_len > 0) {
-        /* Left / Right arrows flip candidate pages */
-        if (klen == 3 && key[0] == 27 && key[1] == '[' && key[2] == 'D') {
+        /* Left / Right arrows and PageUp / PageDown flip candidate pages */
+        if ((klen == 3 && key[0] == 27 && key[1] == '[' && key[2] == 'D') ||
+            (klen == 2 && key[0] == 1 && key[1] == 'P')) {
             if (st->page > 0) { st->page--; *ime_dirty = 1; }
             return 0;
         }
-        if (klen == 3 && key[0] == 27 && key[1] == '[' && key[2] == 'C') {
+        if ((klen == 3 && key[0] == 27 && key[1] == '[' && key[2] == 'C') ||
+            (klen == 2 && key[0] == 1 && key[1] == 'N')) {
             if ((st->page + 1) * IME_PAGE_SIZE < st->cand_count) { st->page++; *ime_dirty = 1; }
             return 0;
         }
@@ -371,6 +374,7 @@ static int ime_process_key(ime_state_t *st, const char *key, char *out_buf, int 
     }
 
     /* Chinese mode with empty compose buffer */
+    if (key[0] == 1) return 0;
     if (klen == 1) {
         char c = key[0];
         if (c >= 'a' && c <= 'z') {

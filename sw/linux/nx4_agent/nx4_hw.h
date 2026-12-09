@@ -8,6 +8,7 @@
 #ifndef NX4_HW_H
 #define NX4_HW_H
 
+#ifndef NX4_AGENT_RV32_FREESTANDING
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,7 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
 #endif
 
 #define NX4_GPIO_PHYS    0x10004000u
@@ -150,12 +152,14 @@ static int nx4_shell_is_safe_readonly(const char *cmd) {
     return 0;
 }
 
-static int nx4_run_shell(const char *cmd, char *out, size_t out_sz) {
+static int nx4_run_shell_ex(const char *cmd, char *out, size_t out_sz, int abort_fd, int timeout_ms) {
     if (!cmd || !cmd[0]) {
         snprintf(out, out_sz, "empty command");
         return -1;
     }
 #ifdef _WIN32
+    (void)abort_fd;
+    (void)timeout_ms;
     /* On Windows host testing, simulate common Linux inspection commands cleanly */
     if (strncmp(cmd, "free", 4) == 0) {
         snprintf(out, out_sz, "total: 115 MB | used: 14 MB | free: 90 MB | available: 89 MB");
@@ -180,6 +184,52 @@ static int nx4_run_shell(const char *cmd, char *out, size_t out_sz) {
         return -1;
     }
     size_t used = 0;
+#ifdef NX4_AGENT_RV32_FREESTANDING
+    uint32_t t_start = nx4_monotonic_ms();
+    int killed_reason = 0; /* 1=abort, 2=timeout */
+    for (;;) {
+        int st = nx4_fd_wait_link_or_abort(fp->fd, abort_fd, 200);
+        if (st == -2) {
+            killed_reason = 1;
+            nx4_kill_pgrp(fp->pid);
+            break;
+        }
+        if (st > 0) {
+            char tmp[256];
+            long r = read(fp->fd, tmp, sizeof(tmp));
+            if (r <= 0) break;
+            if (used + 1 < out_sz) {
+                size_t avail = out_sz - 1 - used;
+                size_t take = ((size_t)r < avail) ? (size_t)r : avail;
+                memcpy(out + used, tmp, take);
+                used += take;
+            }
+        }
+        if (timeout_ms > 0 && (uint32_t)(nx4_monotonic_ms() - t_start) >= (uint32_t)timeout_ms) {
+            killed_reason = 2;
+            nx4_kill_pgrp(fp->pid);
+            break;
+        }
+    }
+    out[used] = 0;
+    while (used > 0 && (out[used - 1] == '\n' || out[used - 1] == '\r')) out[--used] = 0;
+    int rc = pclose(fp);
+    if (killed_reason == 1) {
+        snprintf(out, out_sz, "用户已中止命令执行 (Ctrl+C / Esc)");
+        return 1;
+    }
+    if (killed_reason == 2) {
+        if (used > 0 && used + 48 < out_sz) {
+            snprintf(out + used, out_sz - used, "\n[超时 %ds 已自动终止进程组]", timeout_ms / 1000);
+        } else {
+            snprintf(out, out_sz, "命令执行超时 (%ds)，已自动终止进程组", timeout_ms / 1000);
+        }
+        return 1;
+    }
+    return (rc == 0) ? 0 : 1;
+#else
+    (void)abort_fd;
+    (void)timeout_ms;
     while (used + 1 < out_sz) {
         size_t n = fread(out + used, 1, out_sz - 1 - used, fp);
         if (n == 0) break;
@@ -193,6 +243,11 @@ static int nx4_run_shell(const char *cmd, char *out, size_t out_sz) {
     int rc = pclose(fp);
     return (rc == 0) ? 0 : 1;
 #endif
+#endif
+}
+
+static inline int nx4_run_shell(const char *cmd, char *out, size_t out_sz) {
+    return nx4_run_shell_ex(cmd, out, out_sz, -1, 45000);
 }
 
 #endif /* NX4_HW_H */
